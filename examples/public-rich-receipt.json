@@ -1,0 +1,26 @@
+{
+  "actual_target_sha256": "25cdfa5aeadebd48810406d9ccb16250a04deff4e4ab8205ccf4f1ee54339005",
+  "isolation": "netns",
+  "manifest_sha256": "f41fdc8c6d19b727db9dc1d3d803bb805837d06b5a8bc62fc4590564b96c42d5",
+  "mode": "prove",
+  "network_isolated": true,
+  "packages": {
+    "markdown-it-py": "4.0.0",
+    "mdurl": "0.1.2",
+    "pygments": "2.19.2",
+    "rich": "14.2.0"
+  },
+  "pip_check": "pass",
+  "result": "pass",
+  "runtime": {
+    "implementation": "cpython",
+    "platform": "linux-x86_64",
+    "python": "3.12.16"
+  },
+  "schema": 1,
+  "smoke_imports": [
+    "rich",
+    "markdown_it",
+    "pygments"
+  ]
+}
