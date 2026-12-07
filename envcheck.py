@@ -187,4 +187,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "typed":
+        import envcheck_typed
+
+        sys.exit(envcheck_typed.main(sys.argv[2:], sys.modules[__name__]))
     sys.exit(main())

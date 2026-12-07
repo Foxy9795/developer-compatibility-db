@@ -2,6 +2,10 @@
 
 Catch the missing `APP_TOKEN` that makes a fresh checkout fail, or the misspelled `APP_P0RT` that silently falls back to a default. Compare the **names** of expected environment variables against one explicit dotenv file or the running shell. No dependencies, uploads, config execution, or secret values in reports.
 
+## Typed policies and multi-environment drift
+
+Use the typed mode to prevent misconfigured releases, not just missing keys. Define required or optional keys, strict types, range and enum checks in one JSON policy. Check named staging and production snapshots together and get an actionable, value-free report. A ready-to-run passing and failing comparison are in the [typed contract guide](docs/typed-contract.md).
+
 ## Try it
 
 Requires Python 3.10 or newer. No installation beyond cloning this repository.
