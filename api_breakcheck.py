@@ -5,6 +5,8 @@ import math
 import re
 from pathlib import Path
 
+from release_evidence import apply_policy, evidence, render, sha256
+
 METHODS = set("get put post delete options head patch trace".split())
 TYPES = set("boolean integer number string array object".split())
 ANNOTATIONS = set("title description default example externalDocs deprecated".split())
@@ -113,12 +115,15 @@ class Document:
                 for code, value in response.items():
                     if code.startswith("x-"):
                         continue
-                    if not re.fullmatch(r"[1-5]\d\d", code):
-                        raise Unsupported(f"{loc}: only exact HTTP response codes are supported")
+                    if not (code == "default" or re.fullmatch(r"[1-5](?:\d\d|XX)", code)):
+                        raise Unsupported(f"{loc}: invalid response selector {code!r}")
                     label = f"{loc} response {code}"
                     obj, refs = self.resolve(value, label, trail)
-                    fields(obj, {"description", "content"}, label)
-                    statuses[code] = self.content(obj.get("content", {}), label, refs)
+                    fields(obj, {"description", "content", "headers"}, label)
+                    statuses[code] = {
+                        "content": self.content(obj.get("content", {}), label, refs),
+                        "headers": self.headers(obj.get("headers", {}), label, refs),
+                    }
                 if not statuses:
                     raise Unsupported(f"{loc}: at least one response is required")
                 body = None
@@ -184,6 +189,28 @@ class Document:
                                      boolean(obj, "allowReserved", label),
                                      boolean(obj, "allowEmptyValue", label)),
                            self.schema(obj.get("schema"), label, refs))
+        return result
+
+    def headers(self, value, loc, trail):
+        result = {}
+        for name, raw in as_dict(value, loc + " headers").items():
+            if name.startswith("x-") and not isinstance(raw, dict):
+                continue
+            if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name):
+                raise Unsupported(f"{loc}: invalid response header field name")
+            name = name.lower()
+            if name == "content-type":
+                continue  # The response content map describes Content-Type.
+            label = f"{loc} header {name}"
+            if name in result:
+                raise Unsupported(f"{label}: duplicate header after case folding")
+            obj, refs = self.resolve(raw, label, trail)
+            fields(obj, {"description", "required", "deprecated", "style", "explode",
+                         "schema", "example", "examples"}, label)
+            if obj.get("style", "simple") != "simple":
+                raise Unsupported(f"{label}: only simple response header style is supported")
+            result[name] = (boolean(obj, "required", label), boolean(obj, "explode", label),
+                            self.schema(obj.get("schema"), label, refs))
         return result
 
     def content(self, value, loc, trail):
@@ -299,9 +326,9 @@ def default_changes(before, after):
         yield "request schema default changed; check omitted inputs"
     left, right = before.get("properties", {}), after.get("properties", {})
     for key in sorted(left.keys() & right.keys()):
-        yield from default_changes(left[key], right[key])
+        yield from (f"property {key!r}: {d}" for d in default_changes(left[key], right[key]))
     if "items" in before and "items" in after:
-        yield from default_changes(before["items"], after["items"])
+        yield from (f"items: {d}" for d in default_changes(before["items"], after["items"]))
 
 
 def property_losses(before, after):
@@ -369,19 +396,67 @@ def compare(old, new):
             if code not in before["responses"]:
                 report(label, "response-added", "new response status; clients may not handle it", "review")
                 continue
-            om, nm = before["responses"][code], after["responses"][code]
-            for mime in sorted(om.keys() | nm.keys()):
-                label_mime = f"{label} {mime}"
-                if mime not in nm:
-                    report(label_mime, "response-media-removed", "documented response media type was removed")
-                elif mime not in om:
-                    report(label_mime, "response-media-added", "new response media type; review content negotiation", "review")
-                else:
-                    for detail in accepts(om[mime], nm[mime]):
-                        report(label_mime, "response-schema", detail)
-                    for detail in property_losses(om[mime], nm[mime]):
-                        report(label_mime, "response-property-removed", detail, "review")
+        for old_key, new_key, codes in selector_pairs(before["responses"], after["responses"]):
+            label = (f"{loc} response {old_key}" if old_key == new_key else
+                     f"{loc} response {codes} ({old_key} to {new_key})")
+            compare_response(before["responses"][old_key], after["responses"][new_key], label, report)
     return issues
+
+
+def selector_pairs(before, after):
+    """Compare by effective HTTP code, collapsing identical selector pairs."""
+    def resolve(responses, code):
+        for candidate in (str(code), f"{code // 100}XX", "default"):
+            if candidate in responses:
+                return candidate
+        return None
+
+    groups = {}
+    for code in range(100, 600):
+        pair = resolve(before, code), resolve(after, code)
+        if None not in pair:
+            groups.setdefault(pair, []).append(code)
+    for (old, new), numbers in sorted(groups.items()):
+        intervals = []
+        first = last = numbers[0]
+        for n in numbers[1:]:
+            if n == last + 1:
+                last = n
+            else:
+                intervals.append(str(first) if first == last else f"{first}-{last}")
+                first = last = n
+        intervals.append(str(first) if first == last else f"{first}-{last}")
+        yield old, new, ",".join(intervals)
+
+
+def compare_response(before, after, label, report):
+    om, nm = before["content"], after["content"]
+    for mime in sorted(om.keys() | nm.keys()):
+        location = f"{label} {mime}"
+        if mime not in nm:
+            report(location, "response-media-removed", "documented response media type was removed")
+        elif mime not in om:
+            report(location, "response-media-added", "new response media type; review content negotiation", "review")
+        else:
+            for detail in accepts(om[mime], nm[mime]):
+                report(location, "response-schema", detail)
+            for detail in property_losses(om[mime], nm[mime]):
+                report(location, "response-property-removed", detail, "review")
+    old_headers, new_headers = before["headers"], after["headers"]
+    for name in sorted(old_headers):
+        required, explode, schema = old_headers[name]
+        location = f"{label} header {name}"
+        if name not in new_headers:
+            report(location, "response-header-removed", "documented response header was removed",
+                   "breaking" if required else "review")
+            continue
+        new_required, new_explode, new_schema = new_headers[name]
+        if required and not new_required:
+            report(location, "response-header-optional", "previously required header is now optional")
+        if explode != new_explode:
+            report(location, "response-header-serialization", "response header serialization changed", "review")
+        for detail in accepts(schema, new_schema):
+            report(location, "response-header-schema", detail)
 
 
 def read(label, path):
@@ -391,7 +466,7 @@ def read(label, path):
         if len(raw) > 8 * 1024 * 1024:
             raise Unsupported("document exceeds 8 MiB")
         return Document(json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_json,
-                                   parse_constant=invalid_constant, parse_float=finite_float))
+                                   parse_constant=invalid_constant, parse_float=finite_float)), sha256(raw)
     except (OSError, ValueError, RecursionError) as exc:
         raise Unsupported(f"{label}: {exc}") from None
 
@@ -400,24 +475,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", help="previously published local OpenAPI JSON")
     parser.add_argument("candidate", help="candidate local OpenAPI JSON")
-    parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+    parser.add_argument("--policy", help="local reviewed approval file bound to exact spec hashes")
     args = parser.parse_args()
     try:
-        issues = compare(read("baseline", args.baseline), read("candidate", args.candidate))
-    except (Unsupported, RecursionError) as exc:
-        if args.format == "json":
-            print(json.dumps({"status": "unsupported", "error": str(exc), "issues": []}, ensure_ascii=True))
-        else:
-            print(f"NOT CHECKED: {ascii(str(exc))}")
-        return 2
-    if args.format == "json":
-        print(json.dumps({"status": "blocked" if issues else "pass", "issues": issues}, ensure_ascii=True))
-    elif issues:
-        for issue in issues:
-            print(f"{ascii(issue['location'])} [{issue['severity']}/{issue['rule']}] {ascii(issue['detail'])}")
-    else:
-        print("PASS: no blocking changes detected within supported scope.")
-    return bool(issues)
+        baseline, baseline_hash = read("baseline", args.baseline)
+        candidate, candidate_hash = read("candidate", args.candidate)
+        report = evidence(compare(baseline, candidate), baseline_hash, candidate_hash)
+        if args.policy:
+            apply_policy(report, args.policy, unique_json)
+    except (ValueError, OSError, RecursionError) as exc:
+        report = {"report_version": 1, "status": "unsupported", "error": str(exc), "issues": []}
+    print(render(report, args.format))
+    return {"pass": 0, "blocked": 1, "unsupported": 2}[report["status"]]
 
 
 if __name__ == "__main__":
