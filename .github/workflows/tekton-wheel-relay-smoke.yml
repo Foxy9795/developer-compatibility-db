@@ -1,0 +1,17 @@
+name: Wheel Relay disposable Tekton smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Check out explicitly selected ref
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run in a disposable local cluster
+        shell: bash
+        run: bash examples/tekton-wheel-relay/hosted.sh
