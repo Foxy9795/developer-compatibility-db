@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "packages": [{"name":"pyarrow","version":"22.0.0"}],
+  "targets": [
+    {"id":"linux-x86_64","python":"3.13.0","tags":["cp313-cp313-manylinux_2_28_x86_64"]},
+    {"id":"linux-riscv64","python":"3.13.0","tags":["cp313-cp313-manylinux_2_28_riscv64"],"required":false},
+    {"id":"windows-amd64","python":"3.13.0","tags":["cp313-cp313-win_amd64"]},
+    {"id":"windows-arm64","python":"3.13.0","tags":["cp313-cp313-win_arm64"],"required":false}
+  ]
+}

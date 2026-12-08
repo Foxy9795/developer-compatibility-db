@@ -1,0 +1,4 @@
+include LICENSE README.md CONTRIBUTING.md ROADMAP.md CHANGELOG.md
+recursive-include examples *.json
+recursive-include tests *.py
+recursive-include docs *.md

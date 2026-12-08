@@ -1,0 +1,135 @@
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import compatdb as db
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
+
+
+def wheel(file="demo-1-cp313-cp313-win_amd64.whl", **kw):
+    return {"filename": file, "packagetype": "bdist_wheel", "requires_python": ">=3.10",
+            "digests": {"sha256": "a"*64}, "yanked": False, **kw}
+
+
+def record(*files):
+    payload = {"info": {"name": "demo", "version": "1", "requires_python": ">=3.10"},
+               "urls": list(files)}
+    return db.capture("demo", "1", raw=json.dumps(payload).encode(), observed="2026-12-08T00:00:00+00:00")
+
+
+def matrix(tags=None, required=True):
+    return {"schema_version": 1, "packages": [{"name": "demo", "version": "1"}],
+            "targets": [{"id": "win", "python": "3.13.0",
+                         "tags": tags or ["cp313-cp313-win_amd64"], "required": required}]}
+
+
+class CompatibilityTests(unittest.TestCase):
+    def check_one(self, snapshot, *, cfg=None, state, code):
+        result = db.check(cfg or matrix(), [] if snapshot is None else [snapshot])
+        self.assertEqual(result["exit_code"], code)
+        cell, = result["cells"]
+        self.assertEqual(cell["status"], state)
+        return cell
+
+    def test_exact_matching_pin(self):
+        cell = self.check_one(record(wheel()), state="matching-wheel", code=0)
+        self.assertEqual(cell["matching_wheels"][0]["tags"], ["cp313-cp313-win_amd64"])
+
+    def test_required_miss(self):
+        self.check_one(record(wheel("demo-1-cp313-cp313-win_arm64.whl")),
+                       state="no-compatible-artifact", code=1)
+
+    def test_optional_miss(self):
+        self.check_one(record(), cfg=matrix(required=False), state="no-compatible-artifact", code=0)
+
+    def test_missing_receipt(self):
+        self.check_one(None, state="unobserved", code=2)
+
+    def test_source_only(self):
+        file = wheel("demo-1.tar.gz")
+        file["packagetype"] = "sdist"
+        cell = self.check_one(record(file), state="source-only", code=1)
+        self.assertEqual(cell["source_distributions"], ["demo-1.tar.gz"])
+
+    def test_corrupt_metadata(self):
+        file = wheel()
+        file["requires_python"] = "not a specifier"
+        self.check_one(record(file), state="unobserved", code=2)
+
+    def test_requires_python_per_artifact(self):
+        file = wheel()
+        file["requires_python"] = ">=3.14"
+        cell = self.check_one(record(file), state="no-compatible-artifact", code=1)
+        self.assertEqual(cell["reasons"], {"requires-python": 1})
+
+    def test_project_requires_python_fallback(self):
+        file = wheel()
+        file["requires_python"] = None
+        cfg = matrix()
+        cfg["targets"][0]["python"] = "3.9"
+        self.check_one(record(file), cfg=cfg, state="no-compatible-artifact", code=1)
+
+    def test_yanked_policy(self):
+        file = wheel()
+        file["yanked"] = True
+        cell = self.check_one(record(file), state="no-compatible-artifact", code=1)
+        self.assertEqual(cell["reasons"], {"yanked": 1})
+
+    def test_explicit_abi3_and_pure_python(self):
+        cfg = matrix(["cp312-abi3-win_amd64", "py3-none-any"])
+        files = [wheel("demo-1-cp312-abi3-win_amd64.whl"), wheel("demo-1-py3-none-any.whl")]
+        cell = self.check_one(record(*files), cfg=cfg, state="matching-wheel", code=0)
+        self.assertEqual(len(cell["matching_wheels"]), 2)
+
+    def test_wrong_pin(self):
+        self.check_one(record(wheel("demo-2-cp313-cp313-win_amd64.whl")), state="unobserved", code=2)
+
+    def test_receipts_tamper_and_duplicate(self):
+        s = record(wheel())
+        bad = copy.deepcopy(s)
+        bad["artifacts"][0]["yanked"] = True
+        with self.assertRaisesRegex(ValueError, "digest"):
+            db.check(matrix(), [bad])
+        with self.assertRaisesRegex(ValueError, "one snapshot"):
+            db.check(matrix(), [s, s])
+
+    def test_diff(self):
+        a = db.check(matrix(), [record(wheel())])
+        b = db.check(matrix(), [record()])
+        self.assertEqual(db.diff(a, a)["changes"], [])
+        self.assertEqual(db.diff(a, b)["changes"][0]["after"], "no-compatible-artifact")
+
+    def test_safe_write_never_replaces(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t)/"example.txt"
+            db.safe_write(p, "initial")
+            with self.assertRaises(FileExistsError):
+                db.safe_write(p, "replacement")
+            self.assertEqual(p.read_text(), "initial")
+
+    def test_real_pyarrow_receipt_and_cli(self):
+        matrix_file = EXAMPLES/"pyarrow-matrix.json"
+        snapshot_file = EXAMPLES/"pyarrow-22.0.0.snapshot.json"
+        receipt = db.read(snapshot_file)
+        self.assertEqual(len([f for f in receipt["artifacts"] if f["kind"]=="bdist_wheel"]), 49)
+        result = db.check(db.read(matrix_file), [receipt])
+        self.assertEqual({c["target"]:c["status"] for c in result["cells"]}, {
+            "linux-x86_64":"matching-wheel", "linux-riscv64":"source-only",
+            "windows-amd64":"matching-wheel", "windows-arm64":"source-only"})
+        args = ["--matrix", str(matrix_file), "--snapshot", str(snapshot_file)]
+        cli = [sys.executable, str(ROOT/"compatdb.py")]
+        csv_run = subprocess.run(cli+["check"]+args+["--format","csv"], capture_output=True,text=True,check=True)
+        self.assertIn("wheel_count", csv_run.stdout)
+        explain = subprocess.run(cli+["explain"]+args+["--target","windows-arm64","--package","pyarrow"],
+                                 capture_output=True,text=True,check=True)
+        self.assertEqual(json.loads(explain.stdout)["cells"][0]["status"], "source-only")
+
+
+if __name__ == "__main__":
+    unittest.main()
