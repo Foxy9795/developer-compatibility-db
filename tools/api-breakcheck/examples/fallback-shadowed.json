@@ -1,0 +1,65 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Delivery API",
+    "version": "1"
+  },
+  "paths": {
+    "/deliveries": {
+      "get": {
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "job"
+                  ]
+                }
+              }
+            }
+          },
+          "2XX": {
+            "description": "Success",
+            "headers": {
+              "X-Tracking-Mode": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "standard"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Failed"
+          }
+        }
+      }
+    }
+  }
+}
