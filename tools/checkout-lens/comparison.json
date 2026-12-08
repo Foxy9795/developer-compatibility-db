@@ -1,0 +1,104 @@
+{
+  "ascii": {
+    "file_count": 2,
+    "lens_bare": {
+      "exit": 1,
+      "stdout": "2 new, 0 existing, 0 resolved path findings.\nmac-default: alias-collision: 'ReadMe.txt', 'readme.txt'\nwindows: alias-collision: 'ReadMe.txt', 'readme.txt'",
+      "stderr": "",
+      "median_ms": 45.208
+    },
+    "git_fsck_strict": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "median_ms": 7.352
+    },
+    "hooks_case_worktree": {
+      "exit": 1,
+      "stdout": "Case-insensitivity conflict found: ReadMe.txt\nCase-insensitivity conflict found: readme.txt",
+      "stderr": "",
+      "median_ms": 29.917
+    },
+    "windows_hook_exact_upstream_filter": {
+      "exit": 0,
+      "paths": []
+    }
+  },
+  "unicode": {
+    "file_count": 2,
+    "lens_bare": {
+      "exit": 1,
+      "stdout": "1 new, 0 existing, 0 resolved path findings.\nmac-default: alias-collision: 'Cafe\\u0301.txt', 'Caf\\xe9.txt'",
+      "stderr": "",
+      "median_ms": 39.689
+    },
+    "git_fsck_strict": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "median_ms": 6.381
+    },
+    "hooks_case_worktree": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "median_ms": 32.764
+    },
+    "windows_hook_exact_upstream_filter": {
+      "exit": 0,
+      "paths": []
+    }
+  },
+  "windows_device": {
+    "file_count": 2,
+    "lens_bare": {
+      "exit": 1,
+      "stdout": "1 new, 0 existing, 0 resolved path findings.\nwindows: windows-device-name: 'NUL.txt'",
+      "stderr": "",
+      "median_ms": 54.219
+    },
+    "git_fsck_strict": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "median_ms": 7.394
+    },
+    "hooks_case_worktree": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "median_ms": 37.088
+    },
+    "windows_hook_exact_upstream_filter": {
+      "exit": 1,
+      "paths": [
+        "NUL.txt"
+      ]
+    }
+  },
+  "matrix_clean_1800": {
+    "file_count": 1800,
+    "lens_bare": {
+      "exit": 0,
+      "stdout": "0 new, 0 existing, 0 resolved path findings.",
+      "stderr": "",
+      "median_ms": 57.129
+    },
+    "git_fsck_strict": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "median_ms": 7.273
+    },
+    "hooks_case_worktree": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "median_ms": 39.924
+    },
+    "windows_hook_exact_upstream_filter": {
+      "exit": 0,
+      "paths": []
+    }
+  }
+}
