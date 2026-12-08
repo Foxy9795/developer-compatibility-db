@@ -22,12 +22,22 @@ LIMIT = 8 * 1024 * 1024
 NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?")
 
 
-def key(name, version):
+def release_identity(name, version):
     if not isinstance(name, str) or not NAME.fullmatch(name):
         raise ValueError("invalid package name")
     if not isinstance(version, str) or len(version) > 100:
         raise ValueError("invalid release version")
-    return canonicalize_name(name) + "==" + str(Version(version))
+    return canonicalize_name(name), Version(version)
+
+
+def key(name, version):
+    # Stored pin text is part of existing receipt digests.
+    name, parsed = release_identity(name, version)
+    return f"{name}=={parsed}"
+
+
+def pin_identity(pin):
+    return release_identity(*pin.split("=="))
 
 
 def normalized_digest(obj):
@@ -51,7 +61,7 @@ def capture(name, version, *, raw=None, observed=None):
         raise ValueError("metadata exceeds size limit")
     payload = json.loads(raw)
     info = payload["info"]
-    if key(info["name"], info["version"]) != pin:
+    if release_identity(info["name"], info["version"]) != pin_identity(pin):
         raise ValueError("response does not match the requested release")
     files = []
     for f in payload["urls"]:
@@ -111,7 +121,7 @@ def validate_matrix(obj):
         if not isinstance(required,bool):
             raise ValueError("required must be boolean")
         targets[tid] = version,frozenset().union(*(parse_tag(t) for t in tags)),required
-    if not pins or len(pins) != len(set(pins)) or not targets:
+    if not pins or len(pins) != len({pin_identity(pin) for pin in pins}) or not targets:
         raise ValueError("matrix must contain unique packages and targets")
     return pins, targets
 
@@ -166,10 +176,14 @@ def check(matrix, snapshots):
     by_pin = {}
     for snapshot in snapshots:
         s = checked_snapshot(snapshot)
-        if s["pin"] in by_pin:
+        identity = pin_identity(s["pin"])
+        if identity in by_pin:
             raise ValueError("provide only one snapshot per pinned release")
-        by_pin[s["pin"]]=s
-    cells = [cell(by_pin.get(pin),pin,t,policy) for pin in pins for t,policy in targets.items()]
+        by_pin[identity] = s
+    cells = []
+    for pin in pins:
+        snapshot = by_pin.get(pin_identity(pin))
+        cells.extend(cell(snapshot, pin, t, policy) for t, policy in targets.items())
     required = [c for c in cells if c["required"]]
     code = (2 if any(c["status"] == "unobserved" for c in required) else
             1 if any(c["status"] != "matching-wheel" for c in required) else 0)

@@ -99,6 +99,36 @@ class CompatibilityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one snapshot"):
             db.check(matrix(), [s, s])
 
+    def test_equivalent_release_spellings_match_and_preserve_receipt(self):
+        payload = {
+            "info": {"name": "Demo_Pkg", "version": "1.0.0", "requires_python": ">=3.10"},
+            "urls": [wheel("demo_pkg-1.0.0-cp313-cp313-win_amd64.whl")],
+        }
+        raw = json.dumps(payload).encode()
+        observed = "2026-12-08T00:00:00+00:00"
+        canonical = db.capture("Demo-Pkg", "1.0.0", raw=raw, observed=observed)
+        before = copy.deepcopy(canonical)
+        requested = db.capture("demo.pkg", "1.0", raw=raw, observed=observed)
+        self.assertEqual(requested["pin"], "demo-pkg==1.0")
+        self.assertEqual(requested["source"], "https://pypi.org/pypi/demo-pkg/1.0/json")
+        self.assertNotEqual(requested["snapshot_sha256"], canonical["snapshot_sha256"])
+        cfg = matrix()
+        cfg["packages"] = [{"name": "demo-pkg", "version": "1.0"}]
+        cell = self.check_one(canonical, cfg=cfg, state="matching-wheel", code=0)
+        self.assertEqual(cell["pin"], "demo-pkg==1.0")
+        self.assertEqual(cell["evidence"]["snapshot_sha256"], canonical["snapshot_sha256"])
+        self.assertEqual(canonical, before)
+        with self.assertRaisesRegex(ValueError, "one snapshot"):
+            db.check(cfg, [canonical, requested])
+        cfg["packages"].append({"name": "Demo_Pkg", "version": "1.0.0"})
+        with self.assertRaisesRegex(ValueError, "unique packages"):
+            db.check(cfg, [canonical])
+
+    def test_non_equivalent_pypi_release_is_still_rejected(self):
+        raw = json.dumps({"info": {"name": "demo", "version": "1.0.1"}, "urls": []}).encode()
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            db.capture("demo", "1.0", raw=raw)
+
     def test_diff(self):
         a = db.check(matrix(), [record(wheel())])
         b = db.check(matrix(), [record()])
