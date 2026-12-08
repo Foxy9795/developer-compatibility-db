@@ -2,6 +2,17 @@
 
 Know whether your pinned direct Python dependencies publish a wheel for every CI target before a runner burns time. Review one explicit matrix, preserve metadata receipts, and compare old and new results offline.
 
+## Related tools maintained here
+
+Each tool keeps its own interface and setup. Start in its README; it does not need the other tools installed. File issues in this repository and include the tool name.
+
+| Tool | What it does |
+| --- | --- |
+| [wheel-relay](tools/wheel-relay/README.md) | Build and verify offline Python installation bundles. |
+| [checkout-lens](tools/checkout-lens/README.md) | Find cross-platform filename conflicts in Git trees. |
+| [env-contract-check](tools/env-contract-check/README.md) | Check environment-key contracts without logging values. |
+| [api-breakcheck](tools/api-breakcheck/README.md) | Check backward compatibility of OpenAPI contracts. |
+
 ## Try it
 
 ```sh
