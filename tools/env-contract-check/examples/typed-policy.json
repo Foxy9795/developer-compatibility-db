@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "keys": {
+    "APP_PORT": {
+      "type": "integer",
+      "min": 1,
+      "max": 65535
+    },
+    "APP_MODE": {
+      "type": "enum",
+      "choices": [
+        "development",
+        "staging",
+        "production"
+      ]
+    },
+    "APP_DEBUG": {
+      "type": "boolean"
+    },
+    "APP_SAMPLE_RATE": {
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "required": false
+    },
+    "APP_TOKEN": {
+      "type": "string"
+    }
+  }
+}
