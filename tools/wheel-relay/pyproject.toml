@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "wheel-relay"
-version = "0.1.0"
+version = "0.2.0rc1"
 description = "Build hash-pinned Python deployment bundles and prove fresh offline installation"
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = ["packaging>=24"]
 keywords = ["offline", "deployment", "wheelhouse", "reproducibility", "airgap"]
 

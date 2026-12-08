@@ -7,6 +7,7 @@ import zipfile
 
 from . import __version__
 from .bundle import build, verify
+from .deps import check_dependencies, marker_environment
 from .install import certify, target_here
 from .model import RelayError, canonical, lock, plain_directory, profile, read_json
 from .requirements import from_requirements
@@ -28,6 +29,11 @@ def parser():
     s = root.add_subparsers(required=True, dest="command")
     p = s.add_parser("target", help="capture the tags of this actual Python interpreter")
     path_arg(p, "--output", optional=True)
+    p = s.add_parser("marker-env", help="capture marker values for this exact interpreter and target profile")
+    path_arg(p, "--output", optional=True)
+    p = s.add_parser("check-deps", help="audit base wheel dependencies without running or installing the wheels")
+    for arg in ("--bundle", "--trusted-lock", "--marker-env"):
+        path_arg(p, arg)
     p = s.add_parser("lock", help="convert the exact, hashed subset of a target-flattened requirements file")
     path_arg(p, "--requirements")
     path_arg(p, "--output", optional=True)
@@ -57,6 +63,10 @@ def main(argv=None):
     try:
         if a.command == "target":
             emit(target_here(), a.output)
+        elif a.command == "marker-env":
+            emit(marker_environment(target_here()), a.output)
+        elif a.command == "check-deps":
+            emit(check_dependencies(a.bundle, lock(read_json(a.trusted_lock)), read_json(a.marker_env)))
         elif a.command == "lock":
             emit(from_requirements(a.requirements), a.output)
         elif a.command == "bundle":

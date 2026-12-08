@@ -8,13 +8,14 @@ import json
 from pathlib import Path
 import zipfile
 
-def wheel(wheelhouse, name, version="1.0", dep=None, tag="py3-none-any", body=None, unsafe=None):
+def wheel(wheelhouse, name, version="1.0", dep=None, tag="py3-none-any", body=None, unsafe=None, requires_python=None):
     project = name.replace("-", "_")
     info = f"{project}-{version}.dist-info"
     files = {
         f"{project}/__init__.py": (body or f'NAME = "{name}"\n').encode(),
         f"{info}/METADATA": (f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
-                             + (f"Requires-Dist: {dep}\n" if dep else "") + "\n").encode(),
+                             + (f"Requires-Dist: {dep}\n" if dep else "")
+                             + (f"Requires-Python: {requires_python}\n" if requires_python else "") + "\n").encode(),
         f"{info}/WHEEL": f"Wheel-Version: 1.0\nGenerator: wheel-relay-fixture\nRoot-Is-Purelib: true\nTag: {tag}\n".encode(),
     }
     if unsafe:

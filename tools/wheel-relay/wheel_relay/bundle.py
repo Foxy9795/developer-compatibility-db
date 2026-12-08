@@ -50,6 +50,7 @@ def inspect_wheel(path, expected_name, expected_ver):
                 raise RelayError(f"{path.name}: direct URL dependencies are not permitted in an offline bundle")
         if len(names) != 1 or len(versions) != 1 or canonicalize_name(str(names[0])) != expected_name or str(Version(str(versions[0]))) != expected_ver:
             raise RelayError(f"{path.name}: metadata name/version disagrees with filename and lock")
+        return m
 
 def select(wheelhouse, pins, target):
     plain_directory(wheelhouse)
@@ -112,7 +113,7 @@ def build(wheelhouse, out, pins, target):
         staged.rename(out)
     return manifest
 
-def verify(bundle, expected_lock=None, expected_profile=None):
+def verify(bundle, expected_lock=None, expected_profile=None, *, inspect=None):
     plain_directory(bundle)
     names = {f.name for f in bundle.iterdir()}
     if names != ROOT_FILES:
@@ -152,7 +153,9 @@ def verify(bundle, expected_lock=None, expected_profile=None):
         if (not isinstance(h, str) or not HEX.fullmatch(h) or h not in pin["sha256"] or
                 type(e["bytes"]) is not int or path.stat().st_size != e["bytes"] or sha256(path) != h):
             raise RelayError(f"{e['file']}: size or SHA-256 mismatch; do not install")
-        inspect_wheel(path, name, version)
+        metadata = inspect_wheel(path, name, version)
+        if inspect is not None:
+            inspect(name, metadata)
         found.add(name)
         files.add(e["file"])
     extra = {p.name for p in (bundle / "wheels").iterdir()} - files

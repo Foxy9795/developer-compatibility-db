@@ -47,6 +47,8 @@ On Windows, rename the bundle with PowerShell's `Rename-Item` and choose `--isol
 
 The hash is not a signature. Use an independently authenticated lock and **trusted package code only**. A network namespace is not a filesystem sandbox. Running imports and starting a Python with installed packages can execute code. A venv is not a container. See [design and boundaries](docs/design.md).
 
+To validate base dependency metadata for a captured target before transferring a bundle, see [target dependency audit](docs/target-dependency-audit.md).
+
 ## Development
 
 ```sh
