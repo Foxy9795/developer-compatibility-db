@@ -8,8 +8,9 @@ import zipfile
 from . import __version__
 from .bundle import build, verify
 from .deps import check_dependencies, marker_environment
+from .extras import PROFILE
 from .install import certify, target_here
-from .model import RelayError, canonical, lock, plain_directory, profile, read_json
+from .model import RelayError, canonical, lock, plain_directory, plain_file, profile, read_json
 from .requirements import from_requirements
 
 def emit(data, output=None):
@@ -34,6 +35,8 @@ def parser():
     p = s.add_parser("check-deps", help="audit base wheel dependencies without running or installing the wheels")
     for arg in ("--bundle", "--trusted-lock", "--marker-env"):
         path_arg(p, arg)
+    path_arg(p, "--extra-intent", optional=True,
+             help=f"independently reviewed {PROFILE} extra intent (never a runtime proof)")
     p = s.add_parser("lock", help="convert the exact, hashed subset of a target-flattened requirements file")
     path_arg(p, "--requirements")
     path_arg(p, "--output", optional=True)
@@ -66,7 +69,25 @@ def main(argv=None):
         elif a.command == "marker-env":
             emit(marker_environment(target_here()), a.output)
         elif a.command == "check-deps":
-            emit(check_dependencies(a.bundle, lock(read_json(a.trusted_lock)), read_json(a.marker_env)))
+            extra_intent = None
+            try:
+                if a.extra_intent is not None:
+                    plain_directory(a.bundle)
+                    root = a.bundle.resolve(strict=True)
+                    for evidence in (a.extra_intent, a.trusted_lock, a.marker_env):
+                        plain_file(evidence)
+                        if evidence.resolve(strict=True).is_relative_to(root):
+                            raise RelayError("Extra intent and trusted inputs must be stored outside the incoming bundle")
+                    extra_intent = read_json(a.extra_intent)
+                    if not isinstance(extra_intent, dict):
+                        raise RelayError("Extra intent must be an object")
+                report = check_dependencies(a.bundle, lock(read_json(a.trusted_lock)),
+                                            read_json(a.marker_env), extra_intent=extra_intent)
+            except RecursionError as exc:
+                if a.extra_intent is None:
+                    raise
+                raise RelayError("Extra dependency metadata or marker nesting is too deep") from exc
+            emit(report)
         elif a.command == "lock":
             emit(from_requirements(a.requirements), a.output)
         elif a.command == "bundle":

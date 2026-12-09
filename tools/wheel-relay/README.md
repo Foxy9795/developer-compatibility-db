@@ -66,3 +66,47 @@ The integration suite exercises the CLI in fresh, synthetic directories. Its net
 - [Design, security model, and scope](docs/design.md)
 - [Measured validation and what remains untested](docs/verification.md)
 - [MIT license](LICENSE)
+
+### Experimental opt-in extras metadata audit
+
+`check-deps --extra-intent trusted-extra-intent.json` checks pinned wheel
+metadata under the explicit `metadata-scalar-packaging-26.4-v1` profile. Supply the intent,
+trusted lock and saved target marker environment independently of the incoming
+bundle. A digest binds approval to reviewed bytes/values; it is not a signature.
+Obtain the target digest from a trusted captured target, not from the received bundle.
+
+This opt-in profile requires standalone `packaging==26.4` in the environment
+running Wheel Relay. Version and prerelease semantics are part of the profile;
+other packaging versions and pip's vendored copy are not interchangeable.
+For an isolated auditor environment, provision the approved, hash-pinned
+`packaging==26.4` wheel independently. This restriction is not imposed on
+normal base auditing, verification, or installation.
+
+The intent is a JSON object with exactly these fields:
+
+- `schema`: integer `1`
+- `profile`: `"metadata-scalar-packaging-26.4-v1"`
+- `trusted_lock_sha256`: Wheel Relay canonical digest of the normalized trusted lock
+- `target_sha256`: Wheel Relay canonical digest of the captured target
+- `marker_env_sha256`: Wheel Relay canonical digest of its saved marker document
+- `roots`: explicitly reviewed mapping of pinned distribution names to requested extra
+  names, for example `{"my-app": ["feature"], "base-only": []}`
+
+Wheel Relay's canonical encoding sorts JSON keys, uses two-space indentation,
+ASCII escapes and one trailing newline. Hash that encoding; for the lock use
+`wheel_relay.model.digest(wheel_relay.model.lock(data))`.
+
+Every pinned wheel's base metadata is checked, then extras propagate along
+active requirements, evaluating each extra independently in its source
+distribution. This profile requires each marker comparison to contain one
+variable and one literal. For `extra`, only a left-hand variable compared with
+`==` or `!=` is supported, with canonical strings rather than numeric version
+coercion. Python and implementation version fields use left-hand PEP 440
+single-specifier comparisons, not lists. Other fields use exact string equality/inequality and
+substring containment only. The mixed platform release/version fields, string
+ordering and version containment are unsupported. Unknown extra names, unsupported marker contexts, oversized
+metadata/graph work, malformed UTF-8 or encoded-word syntax in structured
+core metadata headers, and mismatched evidence fail closed. Ordinary description
+text is not parsed as dependency metadata. No wheels are fetched, executed or installed. This mode
+does not prove pip behavior or installability. The existing base-only check and
+`prove`/`install` behavior are unchanged and do not consume extra intent.
