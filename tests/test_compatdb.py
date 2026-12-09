@@ -57,6 +57,40 @@ class CompatibilityTests(unittest.TestCase):
         cell = self.check_one(record(file), state="source-only", code=1)
         self.assertEqual(cell["source_distributions"], ["demo-1.tar.gz"])
 
+    def test_source_filename_provenance_cli(self):
+        def source(name, *, yanked=False):
+            raw = wheel(name)
+            raw.update(packagetype="sdist", yanked=yanked)
+            return raw
+
+        cases = [
+            ("wrong-name", [source("unrelated-1.tar.gz")], "unobserved", 2, [], {"metadata-invalid": 1}),
+            ("wrong-version", [source("demo-2.zip")], "unobserved", 2, [], {"metadata-invalid": 1}),
+            ("legacy-extension", [source("demo-1.tar.bz2")], "unobserved", 2, [], {"metadata-invalid": 1}),
+            ("equivalent-pin", [source("Demo-1.0.zip")], "source-only", 1, ["Demo-1.0.zip"], {}),
+            ("yanked-wrong", [source("wrong-9.zip", yanked=True)], "no-compatible-artifact", 1, [], {"yanked": 1}),
+            ("wheel-dominates", [wheel(), source("unrelated-1.tar.gz")], "matching-wheel", 0, [], {"metadata-invalid": 1}),
+            ("valid-source-dominates", [source("demo-1.0.tar.gz"), source("demo.zip")], "source-only", 1,
+             ["demo-1.0.tar.gz"], {"metadata-invalid": 1}),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            matrix_path, snapshot_path = Path(tmp)/"matrix.json", Path(tmp)/"snapshot.json"
+            matrix_path.write_text(json.dumps(matrix()), encoding="utf-8")
+            for name, files, status, code, sources, reasons in cases:
+                with self.subTest(name=name):
+                    snapshot = record(*files)
+                    data = json.dumps(snapshot)
+                    snapshot_path.write_text(data, encoding="utf-8")
+                    result = subprocess.run([sys.executable, str(ROOT/"compatdb.py"), "check",
+                                             "--matrix", str(matrix_path), "--snapshot", str(snapshot_path), "--format", "json"],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, code, result.stderr or result.stdout)
+                    cell, = json.loads(result.stdout)["cells"]
+                    self.assertEqual((cell["status"], cell["source_distributions"], cell["reasons"]),
+                                     (status, sources, reasons))
+                    self.assertEqual(cell["evidence"]["snapshot_sha256"], snapshot["snapshot_sha256"])
+                    self.assertEqual(snapshot_path.read_text(encoding="utf-8"), data)
+
     def test_corrupt_metadata(self):
         file = wheel()
         file["requires_python"] = "not a specifier"
@@ -68,12 +102,39 @@ class CompatibilityTests(unittest.TestCase):
         cell = self.check_one(record(file), state="no-compatible-artifact", code=1)
         self.assertEqual(cell["reasons"], {"requires-python": 1})
 
-    def test_project_requires_python_fallback(self):
-        file = wheel()
-        file["requires_python"] = None
-        cfg = matrix()
-        cfg["targets"][0]["python"] = "3.9"
-        self.check_one(record(file), cfg=cfg, state="no-compatible-artifact", code=1)
+    def test_per_file_null_missing_raw_and_empty_do_not_inherit_project_value(self):
+        cfg = matrix(["py3-none-any"])
+        cfg["targets"][0]["python"] = "3.11"
+        for state in ("null", "missing", "empty"):
+            with self.subTest(state=state):
+                f = wheel("demo-1-py3-none-any.whl")
+                if state == "missing":
+                    del f["requires_python"]
+                else:
+                    f["requires_python"] = None if state == "null" else ""
+                raw = json.dumps({"info": {"name": "demo", "version": "1", "requires_python": ">=3.12"},
+                                  "urls": [f]}).encode()
+                receipt = db.capture("demo", "1", raw=raw, observed="2026-12-08T00:00:00+00:00")
+                frozen = copy.deepcopy(receipt)
+                cell = self.check_one(receipt, cfg=cfg, state="matching-wheel", code=0)
+                self.assertEqual(cell["reasons"], {})
+                self.assertEqual(receipt["project_requires_python"], ">=3.12")
+                self.assertEqual(receipt["artifacts"][0]["requires_python"], "" if state == "empty" else None)
+                self.assertEqual(receipt, frozen)
+
+    def test_rehashed_bad_normalized_requires_python_is_unobserved(self):
+        for value in (False, 0, [], {}, "not a specifier", None):
+            with self.subTest(value=value):
+                receipt = record(wheel())
+                f = receipt["artifacts"][0]
+                if value is None:
+                    del f["requires_python"]
+                else:
+                    f["requires_python"] = value
+                receipt["snapshot_sha256"] = db.normalized_digest(
+                    {k: v for k, v in receipt.items() if k != "snapshot_sha256"})
+                cell = self.check_one(receipt, state="unobserved", code=2)
+                self.assertEqual(cell["reasons"], {"metadata-invalid": 1})
 
     def test_yanked_policy(self):
         file = wheel()
