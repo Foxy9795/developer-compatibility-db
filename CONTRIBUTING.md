@@ -1,6 +1,8 @@
 # Contributing
 
-Run `python -m pip install .` and `python -m unittest discover -s tests -v`. No account, token, or network is needed for the test run after dependency installation. Use synthetic fixtures for bugs unless a small normalized public receipt makes a stronger case.
+For **compatdb**, run `python -m pip install .` and `python -m unittest discover -s tests -v` from the repository root. For the sibling tools, start in their own directory. The [Wheel Relay release walkthrough](docs/wheel-relay-first-check.md) uses the separate 0.2.0 release; include the tested tag or commit and `wheel-relay --version` when reporting packaging behavior. No account, token, or network is needed to run the root tests after dependencies are installed.
+
+Start a contribution with one small fixture and an independent expected result. For a dependency check, put a valid bundle beside an intentionally incomplete one, note which trusted pins and target markers were used, and record both exit codes. If making a claim about installability, add a separate run on the actual target rather than inferring it from the receipt.
 
 Useful first contributions:
 
