@@ -7,8 +7,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from examples.make_demo import wheel
+import wheel_relay.install as installer
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -138,6 +140,21 @@ class WheelRelayTests(unittest.TestCase):
         p=cmd("prove","--bundle",self.bundle,"--trusted-lock",self.lock,expect=1)
         self.assertIn("Target mismatch for platform",p.stderr)
 
+    def test_bootstrap_pip_version_omits_absence_ambiguity_and_invalid_metadata(self):
+        version = installer._bootstrap_pip_version
+        self.assertIsNone(version([]))
+        self.assertIsNone(version([{"name": "other", "version": "1.0"}]))
+        first = {"name": "PIP", "version": "25.3"}
+        self.assertEqual(version([first]), "25.3")
+        self.assertIsNone(version([first, first]))
+        self.assertIsNone(version([first, {"name": "pip", "version": "26.0"}]))
+        self.assertIsNone(version([{"name": "pip", "version": "/private/path"}]))
+
+    def test_netns_support_missing_does_not_fall_back(self):
+        with patch.object(installer.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(installer.RelayError, "no automatic downgrade"):
+                installer.offline_runner("netns")
+
     def test_netns_prove_relocated_bundle_and_imports(self):
         if not sys.platform.startswith("linux") or not shutil.which("unshare"):
             self.skipTest("Linux unshare unavailable")
@@ -151,6 +168,7 @@ class WheelRelayTests(unittest.TestCase):
         r=json.loads(p.stdout)
         self.assertTrue(r["network_isolated"])
         self.assertEqual(r["pip_check"],"pass")
+        self.assertIsInstance(r["bootstrap_pip_version"], str)
         self.assertEqual(r["packages"],{"relay-alpha":"1.0","relay-beta":"1.0"})
 
     def test_pipe_mode_never_claims_network_isolation(self):
@@ -161,6 +179,12 @@ class WheelRelayTests(unittest.TestCase):
             "--isolation","pip","--receipt",receipt,"--smoke-import","relay_beta")
         self.assertFalse(json.loads(receipt.read_text())["network_isolated"])
         self.assertTrue((d/"pyvenv.cfg").is_file())
+        py = d / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        actual_pip = subprocess.check_output([str(py), "-I", "-c",
+            "from importlib.metadata import version; print(version('pip'))"], text=True).strip()
+        installed = json.loads(receipt.read_text())
+        self.assertEqual(installed["bootstrap_pip_version"], actual_pip)
+        self.assertNotIn("pip", installed["packages"])
 
     def test_pip_fails_missing_transitive_pin_even_if_bundle_is_consistent(self):
         self.write_lock(wheel(self.wheelhouse,"relay-beta",dep="relay-alpha==1.0"))
@@ -170,6 +194,7 @@ class WheelRelayTests(unittest.TestCase):
               "--isolation","pip",expect=1)
         self.assertIn("relay-alpha",p.stderr)
         self.assertNotIn('"result": "pass"',p.stdout)
+        self.assertNotIn('"bootstrap_pip_version"',p.stdout)
 
 if __name__ == "__main__":
     unittest.main()

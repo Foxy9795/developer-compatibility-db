@@ -11,7 +11,7 @@ import sysconfig
 import tempfile
 
 from .bundle import verify
-from .model import RelayError, digest, plain_directory, sha256, sys_tags, wheel_identity
+from .model import RelayError, Version, digest, plain_directory, sha256, sys_tags, wheel_identity
 
 SMOKE = re.compile(r"[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\Z", re.ASCII)
 NET_GUARD = r"""
@@ -74,6 +74,18 @@ def offline_runner(isolation):
     run([sys.executable, "-I", "-c", "pass"], timeout=10)
     return run
 
+def _bootstrap_pip_version(inventory):
+    """Return one usable staged distribution version, otherwise no evidence."""
+    versions = [row["version"] for row in inventory if row["name"].lower() == "pip"]
+    if len(versions) != 1 or not isinstance(versions[0], str):
+        return None
+    try:
+        Version(versions[0])
+    except ValueError:
+        return None
+    return versions[0]
+
+
 def certify(bundle, manifest_lock, isolation="netns", destination=None, imports=()):
     manifest, target = verify(bundle, manifest_lock)
     actual = target_here()
@@ -114,6 +126,7 @@ def certify(bundle, manifest_lock, isolation="netns", destination=None, imports=
             # Remove inherent setuptools from Python <= 3.11 if present; don't let bootstrap
             # prepackages mask an omitted dependency or make a pinned wheel appear installed.
             before = json.loads(run([py, "-I", "-c", INVENTORY]))
+            bootstrap_version = _bootstrap_pip_version(before)
             extra_bootstrap = [e["name"] for e in before if e["name"].lower() != "pip"]
             if extra_bootstrap:
                 run(base + ["uninstall", "--yes", *extra_bootstrap])
@@ -129,13 +142,16 @@ def certify(bundle, manifest_lock, isolation="netns", destination=None, imports=
                 raise RelayError("Fresh installed inventory does not equal the manifest")
             if imports:
                 run([py, "-I", "-c", IMPORT_CHECK, *imports])
-            return {"schema": 1, "result": "pass", "isolation": isolation,
+            receipt = {"schema": 1, "result": "pass", "isolation": isolation,
                     "network_isolated": isolation == "netns",
                     "mode": "prove" if destination is None else "install",
                     "manifest_sha256": digest(manifest), "actual_target_sha256": digest(actual),
                     "runtime": {"implementation": actual["implementation"], "python": platform.python_version(),
                                 "platform": actual["platform"]},
                     "packages": observed, "smoke_imports": list(imports), "pip_check": "pass"}
+            if bootstrap_version is not None:
+                receipt["bootstrap_pip_version"] = bootstrap_version
+            return receipt
     except (RelayError, OSError, ValueError) as e:
         # Don't recursively delete an explicitly named output after a partial install.
         if made and destination is not None:

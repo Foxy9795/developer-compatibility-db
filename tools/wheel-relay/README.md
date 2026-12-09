@@ -29,6 +29,8 @@ python -m wheel_relay prove --bundle "demo-run/a different path" \
 
 The demo builds two tiny local fixture wheels, including a real dependency, without accessing any package registry. The receipt includes `"network_isolated": true`, `"pip_check": "pass"`, the package inventory, and the manifest digest. Change or remove a wheel in a **disposable copy** of the demo bundle and repeat `verify`; it should identify the filename and refuse it.
 
+An optional `bootstrap_pip_version` records the unambiguous pip distribution version observed in the fresh child environment before installation. It is diagnostic metadata, not proof of the module executed by `pip check` or authenticated provenance. Schema 1 receipts without this field, including older receipts, remain valid; treat absence as unknown.
+
 On Windows, rename the bundle with PowerShell's `Rename-Item` and choose `--isolation pip` only if you accept the weaker check. It disables indexes and uses local pinned wheels but **does not isolate networking**. The receipt will say `"network_isolated": false`. Linux hard isolation does not silently fall back.
 
 ## Real deployments
