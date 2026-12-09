@@ -79,7 +79,7 @@ RAW_TOKEN = re.compile(r'"|-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?')
 BOUND_COLON = re.compile(r"[ \r\n\t]*:[ \r\n\t]*")
 
 
-def bound_float_parser(source):
+def legacy_bound_float_parser(source):
     """Find float ordinals for direct bound members, skipping JSON strings."""
     if not any(marker in source for marker in ('"minimum"', '"maximum"', "\\u00")):
         return finite_float
@@ -103,6 +103,57 @@ def bound_float_parser(source):
     pending = iter(selected)
     next_bound = next(pending, -1)
     seen = 0
+
+    def parse(value):
+        nonlocal seen, next_bound
+        result = finite_float(value)
+        if seen == next_bound:
+            next_bound = next(pending, -1)
+            result = JsonFloat(result, value)
+        seen += 1
+        return result
+
+    return parse
+
+
+_FAST_INTEGER = r"-?(?:0|[1-9][0-9]*+)"
+_FAST_EXPONENT = r"[eE][+-]?[0-9]++"
+_FAST_FLOAT = rf"{_FAST_INTEGER}(?:\.[0-9]++(?:{_FAST_EXPONENT})?|{_FAST_EXPONENT})"
+try:
+    FAST_TOKEN = re.compile(
+        rf'"(?:minimum|maximum)"[ \r\n\t]*+:[ \r\n\t]*+(?P<bound>{_FAST_FLOAT})'
+        rf'|\[[ \r\n\t]*+{_FAST_FLOAT}(?P<run>(?:[ \r\n\t]*+,[ \r\n\t]*+{_FAST_FLOAT})++)'
+        rf'|"[^"\x00-\x1f]*+"|(?P<bad_string>")|(?P<ordinary>{_FAST_FLOAT})|{_FAST_INTEGER}'
+    )
+except re.error:  # Possessive repetitions are available from Python 3.11.
+    FAST_TOKEN = None
+
+
+def bound_float_parser(source):
+    """Use positional fast-path tokens only on the simple unescaped grammar."""
+    if FAST_TOKEN is None or "\\" in source:
+        return legacy_bound_float_parser(source)
+    if '"minimum"' not in source and '"maximum"' not in source:
+        return finite_float
+    selected = array("I")
+    ordinal = 0
+    for token in FAST_TOKEN.finditer(source):
+        if token.lastgroup == "bound":
+            selected.append(ordinal)
+            ordinal += 1
+        elif token.lastgroup == "run":
+            ordinal += 1 + source.count(",", token.start("run"), token.end("run"))
+        elif token.lastgroup == "ordinary":
+            ordinal += 1
+        elif token.lastgroup == "bad_string":
+            # R2's eager lexer reports bad strings before json.loads sees any
+            # other error. Ask that same decoder at the exact first bad quote.
+            json.decoder.scanstring(source, token.end(), True)
+            return legacy_bound_float_parser(source)  # defensive fallback
+    if not selected:
+        return finite_float
+    pending = iter(selected)
+    seen, next_bound = 0, next(pending)
 
     def parse(value):
         nonlocal seen, next_bound
