@@ -1,0 +1,32 @@
+name: Wheel Relay metadata gate
+description: Verify an existing bundle against independently trusted lock and target evidence, then audit declared dependency closure.
+inputs:
+  bundle:
+    description: Stationary unpacked Wheel Relay bundle directory
+    required: true
+  trusted-lock:
+    description: Independent producer lock JSON outside the bundle
+    required: true
+  trusted-target:
+    description: Independent deployment target JSON outside the bundle
+    required: true
+  marker-env:
+    description: Independent marker environment JSON for that target, outside the bundle
+    required: true
+  verifier-wheels:
+    description: Directory containing the two pinned verifier wheels, outside the bundle
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify wheel bundle and declared dependencies
+      shell: bash
+      env:
+        ACTION_DIR: ${{ github.action_path }}
+        RELAY_BUNDLE: ${{ inputs.bundle }}
+        RELAY_LOCK: ${{ inputs.trusted-lock }}
+        RELAY_TARGET: ${{ inputs.trusted-target }}
+        RELAY_MARKERS: ${{ inputs.marker-env }}
+        RELAY_VERIFIER_WHEELS: ${{ inputs.verifier-wheels }}
+      run: |
+        bash "$ACTION_DIR/check.sh" "$RELAY_BUNDLE" "$RELAY_LOCK" "$RELAY_TARGET" "$RELAY_MARKERS" "$RELAY_VERIFIER_WHEELS"
