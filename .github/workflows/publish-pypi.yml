@@ -6,6 +6,10 @@ on:
         description: Published Wheel Relay stable GitHub tag (wheel-relay-vX.Y.Z)
         type: string
         required: true
+      manifest_sha256:
+        description: Independently reviewed SHA-256 of the release SHA256SUMS (64 lowercase hex)
+        type: string
+        required: true
 permissions:
   contents: read
 jobs:
@@ -19,11 +23,16 @@ jobs:
       - name: Download and verify the exact published distributions
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
+          MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^wheel-relay-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if ! [[ "$MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo 'Expected 64 lowercase hexadecimal characters for manifest_sha256.' >&2
+            exit 1
+          fi
           version="${RELEASE_TAG#wheel-relay-v}"
           wheel="wheel_relay-${version}-py3-none-any.whl"
           sdist="wheel_relay-${version}.tar.gz"
@@ -31,14 +40,17 @@ jobs:
           test "$stable" = true
           mkdir -p dist
           gh release download "$RELEASE_TAG" --dir dist --pattern SHA256SUMS --pattern "$wheel" --pattern "$sdist"
-          python - "$wheel" "$sdist" "$version" <<'PY'
+          python -I - "$wheel" "$sdist" "$version" "$MANIFEST_SHA256" <<'PY'
           from email.parser import BytesParser
           from pathlib import Path
           import hashlib, re, sys, tarfile, zipfile
-          wheel, sdist, version = sys.argv[1:]
+          wheel, sdist, version, reviewed_manifest_sha256 = sys.argv[1:]
           root = Path("dist")
+          manifest = (root / "SHA256SUMS").read_bytes()
+          if hashlib.sha256(manifest).hexdigest() != reviewed_manifest_sha256:
+              raise SystemExit("Downloaded SHA256SUMS does not match the independently reviewed digest.")
           entries = {}
-          for line in (root / "SHA256SUMS").read_text(encoding="ascii").splitlines():
+          for line in manifest.decode("ascii").splitlines():
               digest, filename = line.split(maxsplit=1)
               assert filename in (wheel, sdist) and filename not in entries
               assert re.fullmatch(r"[0-9a-f]{64}", digest)
