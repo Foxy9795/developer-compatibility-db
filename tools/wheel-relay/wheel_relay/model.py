@@ -5,12 +5,16 @@ import re
 from pathlib import Path
 
 try:
+    from packaging.markers import default_environment, UndefinedEnvironmentName, UndefinedComparison
+    from packaging.specifiers import SpecifierSet
     from packaging.tags import parse_tag, sys_tags
     from packaging.requirements import Requirement
     from packaging.utils import canonicalize_name, parse_wheel_filename
     from packaging.version import Version
 except ModuleNotFoundError:
     # Python distributions with pip can run the source checkout without installing extras.
+    from pip._vendor.packaging.markers import default_environment, UndefinedEnvironmentName, UndefinedComparison
+    from pip._vendor.packaging.specifiers import SpecifierSet
     from pip._vendor.packaging.tags import parse_tag, sys_tags
     from pip._vendor.packaging.requirements import Requirement
     from pip._vendor.packaging.utils import canonicalize_name, parse_wheel_filename

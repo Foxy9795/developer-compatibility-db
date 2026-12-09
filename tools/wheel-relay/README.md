@@ -8,9 +8,11 @@ A motivating case is [uv #15519](https://github.com/astral-sh/uv/issues/15519): 
 
 ## Quick start
 
-Python 3.11+ with pip, venv, and packaging. For a source checkout, Python's bundled pip copy of packaging is a fallback if the public package is not installed. Run from the repository root. A strict proof also requires Linux with working `unshare -Urn` (new user/network namespaces). Use a **new** `demo-run` directory.
+Python 3.11+ with pip, venv, and packaging. For a source checkout, Python's bundled pip copy of packaging is a fallback if the public package is not installed. From the Developer Compatibility DB checkout root, change into `tools/wheel-relay` as shown below. A strict proof also requires Linux with working `unshare -Urn` (new user/network namespaces). Use a **new** `demo-run` directory.
 
 ```sh
+cd tools/wheel-relay
+python -m wheel_relay --version  # expected: 0.2.0
 mkdir demo-run
 python examples/make_demo.py demo-run/source
 python -m wheel_relay target --output demo-run/target.json
@@ -47,9 +49,14 @@ On Windows, rename the bundle with PowerShell's `Rename-Item` and choose `--isol
 
 The hash is not a signature. Use an independently authenticated lock and **trusted package code only**. A network namespace is not a filesystem sandbox. Running imports and starting a Python with installed packages can execute code. A venv is not a container. See [design and boundaries](docs/design.md).
 
+To validate base dependency metadata for a captured target before transferring a bundle, see [target dependency audit](docs/target-dependency-audit.md).
+
 ## Development
 
+From the Developer Compatibility DB checkout root:
+
 ```sh
+cd tools/wheel-relay
 python -B -m unittest discover -s tests -v
 ```
 
