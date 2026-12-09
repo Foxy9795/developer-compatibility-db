@@ -11,7 +11,18 @@ python -m pip install ./wheel_relay-0.2.0-py3-none-any.whl
 wheel-relay --version
 ```
 
-The version should be `0.2.0`. This installation may fetch the separate `packaging>=24` dependency. For an offline setup, put independently trusted wheels for both distributions in a local directory and install with `--no-index --find-links` instead. No index access is needed to run the checks below once installed.
+The version should be `0.2.0`. This installation may fetch the separate `packaging>=24` dependency.
+
+### Prepare an offline verifier
+
+The GitHub wheel alone cannot be installed in a fresh offline environment. Before disconnecting, put the verified Wheel Relay wheel and an independently trusted, target-compatible `packaging>=24` wheel from your approved index in a directory named `wheels`. Transfer both files to the offline machine. With the offline virtual environment active, run from the parent directory:
+
+```sh
+python -m pip --isolated install --no-index --find-links ./wheels ./wheels/wheel_relay-0.2.0-py3-none-any.whl
+wheel-relay --version
+```
+
+If pip reports `No matching distribution found for packaging>=24`, check that the `wheels` directory contains a compatible packaging wheel. No index access is needed to run the checks below once installed.
 
 ## Check a complete and an incomplete delivery
 
