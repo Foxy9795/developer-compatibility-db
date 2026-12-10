@@ -11,7 +11,7 @@ def marker_environment(target):
     return {"schema": 1, "target_sha256": digest(target), "environment": default_environment()}
 
 
-def check_dependencies(bundle, trusted_lock, saved):
+def check_dependencies(bundle, trusted_lock, saved, *, trusted_target=None, artifacts=None):
     require_fields(saved, "schema target_sha256 environment", "Marker environment")
     env = saved["environment"]
     require_fields(env, " ".join(default_environment()), "Marker values")
@@ -19,7 +19,14 @@ def check_dependencies(bundle, trusted_lock, saved):
         raise RelayError("Marker values must be bounded strings")
     version = Version(env["python_full_version"])
     metadata = {}
-    manifest, target = verify(bundle, trusted_lock, inspect=metadata.__setitem__)
+    manifest, target = verify(bundle, trusted_lock, trusted_target, inspect=metadata.__setitem__)
+    if artifacts is not None:
+        for entry in manifest["entries"]:
+            filename, size = artifacts[entry["name"]]
+            if entry["file"] != filename:
+                raise RelayError(f"{entry['name']}: bundle wheel filename differs from pylock")
+            if size is not None and entry["bytes"] != size:
+                raise RelayError(f"{entry['name']}: bundle wheel size differs from pylock")
     if saved["target_sha256"] != manifest["target_sha256"]:
         raise RelayError("Marker environment was not captured for the bundle target")
     if (env["implementation_name"] != target["implementation"] or

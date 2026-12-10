@@ -6,13 +6,22 @@ A dependency lock tells you which versions to install. It doesn't tell you wheth
 
 A motivating case is [uv #15519](https://github.com/astral-sh/uv/issues/15519): artifacts that are prepared on one machine still fail in a different offline environment. Wheel Relay is a separate deployment and verification tool. It does not modify uv or claim to resolve that issue upstream.
 
+## Changelog
+
+### 0.3.0 (development candidate)
+
+- Added `check-pylock` for reviewed single-target PEP 751 v1.0 locks with one named, SHA-256-pinned wheel per package. It checks an existing local bundle against the lock and the trusted target and reports base dependency coverage without downloading or installing wheels.
+- Added installed-console smoke checks for complete bundles, a missing Windows-active dependency, and a mismatched wheel filename. An audit pass is not runtime proof; use `prove` for an offline install test.
+
+The existing stable release is [Wheel Relay 0.2.0](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.2.0). The new command is not part of that release.
+
 ## Quick start
 
 Python 3.11+ with pip, venv, and packaging. For a source checkout, Python's bundled pip copy of packaging is a fallback if the public package is not installed. From the Developer Compatibility DB checkout root, change into `tools/wheel-relay` as shown below. A strict proof also requires Linux with working `unshare -Urn` (new user/network namespaces). Use a **new** `demo-run` directory.
 
 ```sh
 cd tools/wheel-relay
-python -m wheel_relay --version  # expected: 0.2.0
+python -m wheel_relay --version  # expected: 0.3.0 for this checkout
 mkdir demo-run
 python examples/make_demo.py demo-run/source
 python -m wheel_relay target --output demo-run/target.json
@@ -30,6 +39,29 @@ python -m wheel_relay prove --bundle "demo-run/a different path" \
 The demo builds two tiny local fixture wheels, including a real dependency, without accessing any package registry. The receipt includes `"network_isolated": true`, `"pip_check": "pass"`, the package inventory, and the manifest digest. Change or remove a wheel in a **disposable copy** of the demo bundle and repeat `verify`; it should identify the filename and refuse it.
 
 On Windows, rename the bundle with PowerShell's `Rename-Item` and choose `--isolation pip` only if you accept the weaker check. It disables indexes and uses local pinned wheels but **does not isolate networking**. The receipt will say `"network_isolated": false`. Linux hard isolation does not silently fall back.
+
+## Audit a single-target pylock
+
+When you already have a Wheel Relay bundle, pass the independently approved
+`pylock.toml` and the target profile and marker environment captured on the
+same trusted interpreter. The bundle must use precisely the selected SHA-256
+for each lock pin.
+
+```sh
+wheel-relay check-pylock --bundle bundle --pylock pylock.toml \
+  --target trusted-target.json --marker-env saved-markers.json
+```
+
+This read-only audit supports PEP 751 version 1.0 with one explicitly named,
+SHA-256-pinned wheel per package. It checks the local filename and artifact
+hash and verifies base wheel dependencies. It refuses package markers,
+environment selection, alternatives, source/direct archives, extras and
+groups; export a reviewed single-target wheel-only lock instead. Locator
+fields are not followed, and no wheels are fetched, imported or installed.
+A success covers only the pinned artifact set and its base metadata, not
+project roots omitted from the lock or a runtime installation. Keep inputs
+stable during the audit; this is not a filesystem snapshot. Use `prove`
+on the target for a real offline install.
 
 ## Real deployments
 

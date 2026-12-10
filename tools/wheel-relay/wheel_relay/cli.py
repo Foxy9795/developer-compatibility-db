@@ -34,6 +34,9 @@ def parser():
     p = s.add_parser("check-deps", help="audit base wheel dependencies without running or installing the wheels")
     for arg in ("--bundle", "--trusted-lock", "--marker-env"):
         path_arg(p, arg)
+    p = s.add_parser("check-pylock", help="audit a named single-target wheel-only pylock against a local bundle")
+    for arg in ("--bundle", "--pylock", "--target", "--marker-env"):
+        path_arg(p, arg)
     p = s.add_parser("lock", help="convert the exact, hashed subset of a target-flattened requirements file")
     path_arg(p, "--requirements")
     path_arg(p, "--output", optional=True)
@@ -67,6 +70,9 @@ def main(argv=None):
             emit(marker_environment(target_here()), a.output)
         elif a.command == "check-deps":
             emit(check_dependencies(a.bundle, lock(read_json(a.trusted_lock)), read_json(a.marker_env)))
+        elif a.command == "check-pylock":
+            from .pylock_audit import audit
+            emit(audit(a.bundle, a.pylock, profile(read_json(a.target)), read_json(a.marker_env)))
         elif a.command == "lock":
             emit(from_requirements(a.requirements), a.output)
         elif a.command == "bundle":
