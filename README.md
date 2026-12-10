@@ -8,7 +8,7 @@ Each tool keeps its own interface and setup. Choose one; you do not need the res
 
 | Tool | What it does |
 | --- | --- |
-| [Wheel Relay 0.2.0 release](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.2.0) | Build, verify and audit offline Python bundles. |
+| [Wheel Relay 0.3.0 on PyPI](https://pypi.org/project/wheel-relay/0.3.0/) | Build, verify and audit offline Python bundles. |
 | [checkout-lens](tools/checkout-lens/README.md) | Find cross-platform filename conflicts in Git trees. |
 | [env-contract-check](tools/env-contract-check/README.md) | Check environment-key contracts without logging values. |
 | [api-breakcheck](tools/api-breakcheck/README.md) | Check backward compatibility of OpenAPI contracts. |
@@ -23,7 +23,17 @@ compatdb check --matrix examples/pyarrow-matrix.json --snapshot examples/pyarrow
 compatdb explain --matrix examples/pyarrow-matrix.json --snapshot examples/pyarrow-22.0.0.snapshot.json --target windows-arm64 --package pyarrow
 ```
 
-**Wheel Relay (separate distribution):** Python 3.11+. Install the wheel from the [0.2.0 GitHub release](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.2.0), or run the matching source from [`tools/wheel-relay`](https://github.com/Foxy9795/developer-compatibility-db/tree/wheel-relay-v0.2.0/tools/wheel-relay). The [two-bundle verification walkthrough](docs/wheel-relay-first-check.md) covers installation and shows exactly what the deployment-target dependency audit catches. For the other tools, follow the instructions in their own directories: Checkout Lens installs from its directory; Env Contract Check and API Breakcheck run as Python scripts there.
+**Wheel Relay (separate distribution):** Python 3.11+. In a fresh, active virtual environment, install [0.3.0 from PyPI](https://pypi.org/project/wheel-relay/0.3.0/). No checkout is required.
+
+```sh
+python -m pip install --only-binary=:all: "wheel-relay==0.3.0"
+wheel-relay --version
+wheel-relay check-pylock --help
+```
+
+See the [Wheel Relay guide](tools/wheel-relay/README.md) for the [GitHub release](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.3.0), offline installation, and the checkout demo. The [0.2.0 walkthrough](docs/wheel-relay-first-check.md) is retained for that release.
+
+For the other tools, follow the instructions in their own directories: Checkout Lens installs from its directory; Env Contract Check and API Breakcheck run as Python scripts there.
 
 The included real PyPI example finds matching PyArrow 22.0.0 CPython 3.13 wheels for the specified Linux x86_64 and Windows amd64 tags, but not the specified Linux riscv64 and Windows arm64 tags. The last two targets are advisory in this sample. A source-only result means PyPI exposed an eligible source archive, not that it will build.
 

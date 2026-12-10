@@ -8,14 +8,35 @@ A motivating case is [uv #15519](https://github.com/astral-sh/uv/issues/15519): 
 
 ## Changelog
 
-### 0.3.0 (development candidate)
+### 0.3.0 ([PyPI](https://pypi.org/project/wheel-relay/0.3.0/) · [GitHub release](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.3.0))
 
 - Added `check-pylock` for reviewed single-target PEP 751 v1.0 locks with one named, SHA-256-pinned wheel per package. It checks an existing local bundle against the lock and the trusted target and reports base dependency coverage without downloading or installing wheels.
 - Added installed-console smoke checks for complete bundles, a missing Windows-active dependency, and a mismatched wheel filename. An audit pass is not runtime proof; use `prove` for an offline install test.
 
-The existing stable release is [Wheel Relay 0.2.0](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.2.0). The new command is not part of that release.
+Earlier release: [Wheel Relay 0.2.0](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.2.0). It does not include `check-pylock`.
 
-## Quick start
+## Install from PyPI
+
+Use Python 3.11+ and a fresh virtual environment. Run these commands in the activated environment; no source checkout is needed.
+
+```sh
+python -m pip install --only-binary=:all: "wheel-relay==0.3.0"
+wheel-relay --version  # expected: 0.3.0
+wheel-relay check-pylock --help
+```
+
+### Install without a package index
+
+Transfer the verified release wheel and any required dependency wheels into a local directory called `trusted-wheelhouse`. Obtain the wheels and verify them against independently trusted digests before installing. In a fresh, activated virtual environment, run:
+
+```sh
+python -m pip install --no-index --find-links=trusted-wheelhouse --only-binary=:all: "wheel-relay==0.3.0"
+wheel-relay --version  # expected: 0.3.0
+```
+
+This install does not use package indexes. It does not isolate networking at the operating-system level.
+
+## Demo from a source checkout
 
 Python 3.11+ with pip, venv, and packaging. For a source checkout, Python's bundled pip copy of packaging is a fallback if the public package is not installed. From the Developer Compatibility DB checkout root, change into `tools/wheel-relay` as shown below. A strict proof also requires Linux with working `unshare -Urn` (new user/network namespaces). Use a **new** `demo-run` directory.
 
