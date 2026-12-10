@@ -31,6 +31,29 @@ The demo builds two tiny local fixture wheels, including a real dependency, with
 
 On Windows, rename the bundle with PowerShell's `Rename-Item` and choose `--isolation pip` only if you accept the weaker check. It disables indexes and uses local pinned wheels but **does not isolate networking**. The receipt will say `"network_isolated": false`. Linux hard isolation does not silently fall back.
 
+## Audit a single-target pylock
+
+When you already have a Wheel Relay bundle, pass the independently approved
+`pylock.toml` and the target profile and marker environment captured on the
+same trusted interpreter. The bundle must use precisely the selected SHA-256
+for each lock pin.
+
+```sh
+wheel-relay check-pylock --bundle bundle --pylock pylock.toml \
+  --target trusted-target.json --marker-env saved-markers.json
+```
+
+This read-only audit supports PEP 751 version 1.0 with one explicitly named,
+SHA-256-pinned wheel per package. It checks the local filename and artifact
+hash and verifies base wheel dependencies. It refuses package markers,
+environment selection, alternatives, source/direct archives, extras and
+groups; export a reviewed single-target wheel-only lock instead. Locator
+fields are not followed, and no wheels are fetched, imported or installed.
+A success covers only the pinned artifact set and its base metadata, not
+project roots omitted from the lock or a runtime installation. Keep inputs
+stable during the audit; this is not a filesystem snapshot. Use `prove`
+on the target for a real offline install.
+
 ## Real deployments
 
 1. **Collect the target profile.** Run `target` using the Python interpreter you intend to deploy with. Recording the real interpreter (or a representative CI image) is better than guessing the ABI from an OS name.
