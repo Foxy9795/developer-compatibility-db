@@ -1,0 +1,199 @@
+name: Publish the reviewed Wheel Relay 0.3.0 release to PyPI
+on:
+  workflow_dispatch:
+concurrency:
+  group: publish-wheel-relay-0.3.0
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'Foxy9795/developer-compatibility-db' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Download and verify the exact published distributions
+        env:
+          RELEASE_TAG: wheel-relay-v0.3.0
+          RELEASE_ID: "476918568"
+          WHEEL_ASSET_ID: "861085385"
+          SDIST_ASSET_ID: "861085214"
+          MANIFEST_ASSET_ID: "861085346"
+          SOURCE_SHA: 106d2fbfeff1df0160bd8c7bdf3f436d094635b9
+          MANIFEST_SHA256: 7832218393bcb7201d275ef94b4c2307f8b95c5c70c55ece50d7f6cd26a4ed9c
+          WHEEL_SHA256: 5bf2505b0eda44ee0da55d22a0ceb14db0a39d0322a7bcd5e12fccb2a38d1248
+          SDIST_SHA256: db48a144e659d3df1951af4369a89e7d6f1cf9e325b6553fe26d893c7e45def2
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=0.3.0
+          wheel="wheel_relay-${version}-py3-none-any.whl"
+          sdist="wheel_relay-${version}.tar.gz"
+          # The release protocol requires a lightweight tag, created only after separate approval.
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq '[.ref,.object.type,.object.sha] | @tsv')" = "$(printf 'refs/tags/%s\tcommit\t%s' "$RELEASE_TAG" "$SOURCE_SHA")"
+          gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" > release.json
+          mkdir dist
+          python -I - "$wheel" "$sdist" <<'PY_META' > assets.txt
+          import json, os, sys
+          from pathlib import Path
+          wheel, sdist = sys.argv[1:]
+          release = json.loads(Path("release.json").read_bytes())
+          expected = {wheel: (20953, os.environ["WHEEL_SHA256"]),
+                      sdist: (23459, os.environ["SDIST_SHA256"]),
+                      "SHA256SUMS": (192, os.environ["MANIFEST_SHA256"])}
+          assert release["tag_name"] == os.environ["RELEASE_TAG"]
+          assert release["id"] == int(os.environ["RELEASE_ID"])
+          ids = {wheel: int(os.environ["WHEEL_ASSET_ID"]), sdist: int(os.environ["SDIST_ASSET_ID"]),
+                 "SHA256SUMS": int(os.environ["MANIFEST_ASSET_ID"])}
+          assert release["draft"] is False and release["prerelease"] is False
+          assets = release["assets"]
+          assert len(assets) == len(expected) and {a["name"] for a in assets} == set(expected)
+          assert len({a["id"] for a in assets}) == len(expected)
+          for a in assets:
+              size, digest = expected[a["name"]]
+              assert a["size"] == size and a["digest"] == "sha256:" + digest
+              assert type(a["id"]) is int and a["id"] == ids[a["name"]] and a["id"] > 0 and a["state"] == "uploaded"
+              print(a["id"], a["name"])
+          PY_META
+          while read -r asset_id filename; do
+            gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$asset_id" > "dist/$filename"
+          done < assets.txt
+          # The release protocol requires a lightweight tag, created only after separate approval.
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq '[.ref,.object.type,.object.sha] | @tsv')" = "$(printf 'refs/tags/%s\tcommit\t%s' "$RELEASE_TAG" "$SOURCE_SHA")"
+          gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" > release-after.json
+          python -I - <<'PY_RELEASE'
+          import json
+          from pathlib import Path
+          def state(name):
+              r = json.loads(Path(name).read_bytes())
+              assets = sorted((a["id"], a["name"], a["size"], a["digest"], a["state"]) for a in r["assets"])
+              return r["id"], r["tag_name"], r["draft"], r["prerelease"], assets
+          assert state("release.json") == state("release-after.json")
+          PY_RELEASE
+          python -I - "$wheel" "$sdist" "$version" "$MANIFEST_SHA256" <<'PY'
+          from email.parser import BytesParser
+          from pathlib import Path
+          import hashlib, re, sys, tarfile, zipfile
+          wheel, sdist, version, reviewed_manifest_sha256 = sys.argv[1:]
+          root = Path("dist")
+          manifest = (root / "SHA256SUMS").read_bytes()
+          if hashlib.sha256(manifest).hexdigest() != reviewed_manifest_sha256:
+              raise SystemExit("Downloaded SHA256SUMS does not match the independently reviewed digest.")
+          entries = {}
+          for line in manifest.decode("ascii").splitlines():
+              digest, filename = line.split(maxsplit=1)
+              assert filename in (wheel, sdist) and filename not in entries
+              assert re.fullmatch(r"[0-9a-f]{64}", digest)
+              assert hashlib.sha256((root / filename).read_bytes()).hexdigest() == digest
+              entries[filename] = digest
+          assert set(entries) == {wheel, sdist}
+          assert {p.name for p in root.iterdir()} == {wheel, sdist, "SHA256SUMS"}
+          with zipfile.ZipFile(root / wheel) as archive:
+              metadata = [p for p in archive.namelist() if p.endswith(".dist-info/METADATA")]
+              assert len(metadata) == 1
+              wheel_fields = BytesParser().parsebytes(archive.read(metadata[0]))
+          with tarfile.open(root / sdist, "r:gz") as archive:
+              source_fields = BytesParser().parsebytes(
+                  archive.extractfile(f"wheel_relay-{version}/PKG-INFO").read()
+              )
+          for headers in (wheel_fields, source_fields):
+              assert (headers["Name"], headers["Version"]) == ("wheel-relay", version)
+          PY
+          python -m pip install twine==7.0.0
+          python -m twine check --strict "dist/$wheel" "dist/$sdist"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-wheel-relay-distributions
+          path: |
+            dist/wheel_relay-0.3.0-py3-none-any.whl
+            dist/wheel_relay-0.3.0.tar.gz
+          if-no-files-found: error
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verified-wheel-relay-distributions
+          path: dist
+      - name: Recheck bytes and require a new PyPI version
+        id: preflight
+        env:
+          PYPI_VERSION_URL: https://pypi.org/pypi/wheel-relay/0.3.0/json
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, json, os, urllib.error, urllib.request
+          from pathlib import Path
+          expected = {
+              "wheel_relay-0.3.0-py3-none-any.whl": (20953, "5bf2505b0eda44ee0da55d22a0ceb14db0a39d0322a7bcd5e12fccb2a38d1248"),
+              "wheel_relay-0.3.0.tar.gz": (23459, "db48a144e659d3df1951af4369a89e7d6f1cf9e325b6553fe26d893c7e45def2"),
+          }
+          files = list(Path("dist").iterdir())
+          assert {p.name for p in files} == set(expected)
+          for p in files:
+              assert p.is_file() and not p.is_symlink()
+              size, digest = expected[p.name]
+              assert p.stat().st_size == size and hashlib.sha256(p.read_bytes()).hexdigest() == digest
+          try:
+              with urllib.request.urlopen(os.environ["PYPI_VERSION_URL"], timeout=15) as response:
+                  result = json.load(response)
+          except urllib.error.HTTPError as error:
+              if error.code != 404:
+                  raise
+              should_upload = "true"
+          else:
+              files_on_pypi = result["urls"]
+              actual = {row["filename"]: (row["size"], row["digests"]["sha256"]) for row in files_on_pypi}
+              if len(files_on_pypi) != len(expected) or actual != expected or any(row["yanked"] for row in files_on_pypi):
+                  raise SystemExit("Existing PyPI files are incomplete or differ; do not retry automatically.")
+              should_upload = "false"
+              print("Both exact artifacts already exist; no upload will be attempted.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("upload=" + should_upload + "\n")
+          PY
+      - if: steps.preflight.outputs.upload == 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        with:
+          packages-dir: dist/
+          skip-existing: false
+
+  readback:
+    needs: publish
+    if: ${{ always() && (needs.publish.result == 'success' || needs.publish.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Verify both exact PyPI files without write access
+        run: |
+          python3 -I - <<'PY_READBACK'
+          import json, time, urllib.error, urllib.request
+          url = "https://pypi.org/pypi/wheel-relay/0.3.0/json"
+          expected = {
+              "wheel_relay-0.3.0-py3-none-any.whl": (20953, "5bf2505b0eda44ee0da55d22a0ceb14db0a39d0322a7bcd5e12fccb2a38d1248"),
+              "wheel_relay-0.3.0.tar.gz": (23459, "db48a144e659d3df1951af4369a89e7d6f1cf9e325b6553fe26d893c7e45def2"),
+          }
+          for attempt in range(6):
+              try:
+                  with urllib.request.urlopen(url, timeout=10) as response:
+                      entries = json.load(response)["urls"]
+              except (urllib.error.URLError, TimeoutError):
+                  entries = []
+              actual = {item["filename"]: (item["size"], item["digests"]["sha256"]) for item in entries}
+              if len(actual) != len(entries) or any(item["yanked"] for item in entries):
+                  raise SystemExit("PyPI file set is ambiguous or yanked; investigate before retry.")
+              if any(expected.get(name) != identity for name, identity in actual.items()):
+                  raise SystemExit("PyPI has unexpected files; do not retry.")
+              if actual == expected:
+                  print("PyPI lists exactly both independently pinned distributions.")
+                  break
+              if attempt < 5:
+                  time.sleep(10)
+          else:
+              raise SystemExit("PyPI readback is missing, incomplete or unavailable; investigate before retry.")
+          PY_READBACK
