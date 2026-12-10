@@ -28,6 +28,23 @@ def canonical(obj):
     return (json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=True) + "\n").encode("ascii")
 
 
+def pylock_fixture(wheelhouse, rows):
+    lines = ['lock-version = "1.0"', 'created-by = "wheel-relay-release-gate"']
+    files = []
+    for row in rows:
+        name = row["name"]
+        filename = f'{name.replace("-", "_")}-{row["version"]}-py3-none-any.whl'
+        sha256 = row["sha256"][0]
+        lines.extend((
+            "", "[[packages]]", f'name = "{name}"', f'version = "{row["version"]}"',
+            "[[packages.wheels]]", f'name = "{filename}"', f'url = "https://example.invalid/{filename}"',
+            f"size = {(wheelhouse / filename).stat().st_size}",
+            "[packages.wheels.hashes]", f'sha256 = "{sha256}"',
+        ))
+        files.append({"file": filename, "sha256": sha256})
+    return ("\n".join(lines) + "\n").encode("ascii"), sorted(files, key=lambda item: item["file"])
+
+
 def audit_wheel(expected):
     require(sys.version_info >= (3, 11), "Python 3.11+ is required")
     require(sys.prefix != sys.base_prefix, "Run from the fresh wheel-install virtual environment")
@@ -56,6 +73,8 @@ def audit_wheel(expected):
                 "Actual marker receipt does not match actual target")
         fixtures = root / "wheels"
         fixtures.mkdir()
+        pylocks = root / "portable pylocks"
+        pylocks.mkdir()
         rows = [
             wheel(fixtures, "relay-release-gate-app", dep='relay-release-gate-win==1.0; sys_platform == "win32"'),
             wheel(fixtures, "relay-release-gate-win"),
@@ -70,8 +89,9 @@ def audit_wheel(expected):
                                  sys_platform=sys_platform, platform_machine="AMD64" if os_name == "nt" else "x86_64",
                                  platform_release="", platform_version="")
             marker_file = root / f"{sys_platform}-markers.json"
-            dump(marker_file, dict(actual_saved, target_sha256=hashlib.sha256(target_bytes).hexdigest(),
-                                   environment=marker_values))
+            target_sha256 = hashlib.sha256(target_bytes).hexdigest()
+            marker_bytes = dump(marker_file, dict(actual_saved, target_sha256=target_sha256,
+                                                 environment=marker_values))
             for size in (1, 2):
                 lock = root / f"{sys_platform}-{size}.json"
                 dump(lock, {"schema": 1, "packages": rows[:size]})
@@ -88,7 +108,35 @@ def audit_wheel(expected):
                     require(json.loads(result.stdout) == {"status": "pass", "scope": "base-metadata-only",
                             "wheels": size, "active_dependency_edges": int(sys_platform == "win32"),
                             "runtime_proven": False}, "Unexpected dependency audit receipt")
-    print(f"Wheel Relay {expected}: installed CLI, four synthetic marker cases PASS; no runtime proof")
+
+                pylock = pylocks / f"pylock.{sys_platform}-{size}.toml"
+                pylock_bytes, files = pylock_fixture(fixtures, rows[:size])
+                pylock.write_bytes(pylock_bytes)
+                args = ("check-pylock", "--bundle", bundle, "--pylock", pylock,
+                        "--target", target_file, "--marker-env", marker_file)
+                result = run(*args, rc=1 if error else 0)
+                if error:
+                    require(not result.stdout and "missing required relay-release-gate-win" in result.stderr,
+                            "Incomplete PEP 751 bundle did not report the missing Windows-active edge")
+                else:
+                    require(json.loads(result.stdout) == {
+                        "status": "pass", "scope": "pep751-single-target-wheel-only-base-metadata",
+                        "wheels": size, "active_dependency_edges": int(sys_platform == "win32"),
+                        "runtime_proven": False, "pylock_sha256": hashlib.sha256(pylock_bytes).hexdigest(),
+                        "target_sha256": target_sha256, "marker_env_sha256": hashlib.sha256(marker_bytes).hexdigest(),
+                        "files": files,
+                    }, "Unexpected PEP 751 audit receipt")
+
+                if sys_platform == "win32" and size == 2:
+                    good_name = b"relay_release_gate_win-1.0-py3-none-any.whl"
+                    wrong_name = b"relay_release_gate_win-1.0-1-py3-none-any.whl"
+                    require(good_name in pylock_bytes, "PEP 751 name-mismatch fixture is missing the original name")
+                    pylock.write_bytes(pylock_bytes.replace(good_name, wrong_name))
+                    result = run(*args, rc=1)
+                    require(not result.stdout and "bundle wheel filename differs" in result.stderr,
+                            "PEP 751 filename mismatch did not reject the renamed pin")
+    print(f"Wheel Relay {expected}: installed CLI, four synthetic marker cases and five PEP 751 checks PASS;"
+          " no runtime proof")
 
 
 if __name__ == "__main__":
