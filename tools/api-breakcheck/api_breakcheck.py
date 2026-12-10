@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import re
+from array import array
 from pathlib import Path
 
 from release_evidence import apply_policy, evidence, render, sha256
@@ -57,6 +58,16 @@ def invalid_constant(value):
     raise Unsupported(f"not a JSON number: {value}")
 
 
+class JsonFloat(float):
+    """Retain the source token without affecting ordinary float serialization."""
+    __slots__ = ("token",)
+
+    def __new__(cls, rounded, token):
+        number = super().__new__(cls, rounded)
+        number.token = token
+        return number
+
+
 def finite_float(value):
     result = float(value)
     if not math.isfinite(result):
@@ -64,12 +75,131 @@ def finite_float(value):
     return result
 
 
+RAW_TOKEN = re.compile(r'"|-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?')
+BOUND_COLON = re.compile(r"[ \r\n\t]*:[ \r\n\t]*")
+
+
+def bound_float_parser(source):
+    """Find float ordinals for direct bound members, skipping JSON strings."""
+    if not any(marker in source for marker in ('"minimum"', '"maximum"', "\\u00")):
+        return finite_float
+    cursor = ordinal = 0
+    bound_start = -1
+    selected = array("I")
+    while match := RAW_TOKEN.search(source, cursor):
+        if match[0] == '"':
+            key, cursor = json.decoder.scanstring(source, match.end(), True)
+            colon = BOUND_COLON.match(source, cursor) if key in {"minimum", "maximum"} else None
+            bound_start = colon.end() if colon else -1
+        else:
+            if match[1] or match[2]:
+                if match.start() == bound_start:
+                    selected.append(ordinal)
+                ordinal += 1
+            cursor = match.end()
+
+    if not selected:
+        return finite_float
+    pending = iter(selected)
+    next_bound = next(pending, -1)
+    seen = 0
+
+    def parse(value):
+        nonlocal seen, next_bound
+        result = finite_float(value)
+        if seen == next_bound:
+            next_bound = next(pending, -1)
+            result = JsonFloat(result, value)
+        seen += 1
+        return result
+
+    return parse
+
+
+def add_short_offset(digits, offset):
+    """Adjust an unsigned decimal exponent by a small integer."""
+    if len(digits) <= 9:
+        return str(int(digits) + offset)
+    prefix, tail = digits[:-9], int(digits[-9:]) + offset
+    # The document is capped at 8 MiB, so at most one carry/borrow.
+    if tail < 0:
+        before = prefix.rstrip("0")
+        prefix = before[:-1] + str(int(before[-1]) - 1) + "9" * (len(prefix) - len(before))
+        tail += 1_000_000_000
+    elif tail >= 1_000_000_000:
+        before = prefix.rstrip("9")
+        prefix = (before[:-1] + str(int(before[-1]) + 1) if before else "1") + "0" * (len(prefix) - len(before))
+        tail -= 1_000_000_000
+    return (prefix + f"{tail:09d}").lstrip("0") or "0"
+
+
+def exact_bound(value):
+    """Represent a bound exactly without allocating a giant exponent integer."""
+    token = value.token if type(value) is JsonFloat else str(value)
+    negative = token.startswith("-")
+    number = token[1:] if negative else token
+    mantissa, _, exponent = number.lower().partition("e")
+    integer, _, fraction = mantissa.partition(".")
+    digits = (integer + fraction).lstrip("0")
+    if not digits:
+        return (1, "0", "")
+    # Value has magnitude 0.<significant digits> times 10**order.
+    offset = len(digits) - len(fraction)
+    exp_digits = exponent.lstrip("+-").lstrip("0") or "0"
+    exp_negative = exponent.startswith("-")
+    order = add_short_offset(exp_digits, -offset if exp_negative else offset)
+    if exp_negative:
+        order = order[1:] if order.startswith("-") else "-" + order
+    return (0 if negative else 2, order, digits.rstrip("0"))
+
+
+def integer_endpoint(bound, *, lower):
+    """Project an inclusive real bound onto the integer domain."""
+    sign, order, digits = bound
+    if sign == 1:
+        return bound
+    if order.startswith("-"):
+        width = 0
+    else:
+        # Never parse a potentially huge exponent or materialize trailing zeros.
+        limit = str(len(digits))
+        if (len(order), order) >= (len(limit), limit):
+            return bound  # Already integral.
+        width = int(order)
+    magnitude = digits[:width] or "0"
+    if lower == (sign == 2):
+        # Round away from zero for a positive lower or negative upper bound.
+        magnitude = add_short_offset(magnitude, 1)
+    if magnitude == "0":
+        return (1, "0", "")
+    return (sign, str(len(magnitude)), magnitude.rstrip("0"))
+
+
+def bound_less(left, right):
+    if left[0] != right[0]:
+        return left[0] < right[0]
+    if left[0] == 1:
+        return False
+
+    def order_key(value):
+        digits = value.lstrip("-").lstrip("0")
+        if not digits:
+            return (0, 0, "")
+        if value.startswith("-"):
+            # Reverse digits as well as length for a negative decimal order.
+            return (-1, -len(digits), digits.translate(str.maketrans("0123456789", "9876543210")))
+        return (1, len(digits), digits)
+
+    lkey, rkey = (order_key(left[1]), left[2]), (order_key(right[1]), right[2])
+    return lkey > rkey if left[0] == 0 else lkey < rkey
+
+
 def enum_keys(value, loc):
     result = set()
     for elem in as_list(value, loc):
         if type(elem) in (list, dict):
             raise Unsupported(f"{loc}: complex enum values are unsupported")
-        if type(elem) in (int, float):
+        if type(elem) in (int, float, JsonFloat):
             elem = ("number", elem)
         else:
             elem = (type(elem).__name__, elem)
@@ -251,8 +381,9 @@ class Document:
             value = obj[key]
             expected = {"Length": "string", "Items": "array", "Properties": "object"}
             if key in {"minimum", "maximum"}:
-                if kind not in {"integer", "number"} or type(value) not in (int, float):
+                if kind not in {"integer", "number"} or type(value) not in (int, float, JsonFloat):
                     raise Unsupported(f"{loc}: invalid {key}")
+                result[key] = exact_bound(value)
             elif kind != expected[key[3:]] or type(value) is not int or value < 0:
                 raise Unsupported(f"{loc}: invalid {key}")
         if result.get("nullable") and kind is None:
@@ -296,9 +427,20 @@ def accepts(permitted, offered):
     for key in LOWER + UPPER:
         if key not in permitted:
             continue
-        if (key not in offered or
-                (key in LOWER and offered[key] < permitted[key]) or
-                (key in UPPER and offered[key] > permitted[key])):
+        if key not in offered:
+            narrowed = True
+        elif key in {"minimum", "maximum"}:
+            p_bound, o_bound = permitted[key], offered[key]
+            lower = key == "minimum"
+            if ok == "integer":
+                p_bound = integer_endpoint(p_bound, lower=lower)
+                o_bound = integer_endpoint(o_bound, lower=lower)
+            narrowed = bound_less(o_bound, p_bound) if lower else bound_less(p_bound, o_bound)
+        elif key in LOWER:
+            narrowed = offered[key] < permitted[key]
+        else:
+            narrowed = offered[key] > permitted[key]
+        if narrowed:
             add(f"{key} constraint is no longer guaranteed")
     if permitted.get("uniqueItems") and not offered.get("uniqueItems"):
         add("uniqueItems constraint is no longer guaranteed")
@@ -465,8 +607,10 @@ def read(label, path):
             raw = stream.read(8 * 1024 * 1024 + 1)
         if len(raw) > 8 * 1024 * 1024:
             raise Unsupported("document exceeds 8 MiB")
-        return Document(json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_json,
-                                   parse_constant=invalid_constant, parse_float=finite_float)), sha256(raw)
+        source = raw.decode("utf-8-sig")
+        root = json.loads(source, object_pairs_hook=unique_json,
+                          parse_constant=invalid_constant, parse_float=bound_float_parser(source))
+        return Document(root), sha256(raw)
     except (OSError, ValueError, RecursionError) as exc:
         raise Unsupported(f"{label}: {exc}") from None
 
