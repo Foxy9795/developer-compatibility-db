@@ -6,13 +6,22 @@ A dependency lock tells you which versions to install. It doesn't tell you wheth
 
 A motivating case is [uv #15519](https://github.com/astral-sh/uv/issues/15519): artifacts that are prepared on one machine still fail in a different offline environment. Wheel Relay is a separate deployment and verification tool. It does not modify uv or claim to resolve that issue upstream.
 
+## Changelog
+
+### 0.3.0 (development candidate)
+
+- Added `check-pylock` for reviewed single-target PEP 751 v1.0 locks with one named, SHA-256-pinned wheel per package. It checks an existing local bundle against the lock and the trusted target and reports base dependency coverage without downloading or installing wheels.
+- Added installed-console smoke checks for complete bundles, a missing Windows-active dependency, and a mismatched wheel filename. An audit pass is not runtime proof; use `prove` for an offline install test.
+
+The existing stable release is [Wheel Relay 0.2.0](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.2.0). The new command is not part of that release.
+
 ## Quick start
 
 Python 3.11+ with pip, venv, and packaging. For a source checkout, Python's bundled pip copy of packaging is a fallback if the public package is not installed. From the Developer Compatibility DB checkout root, change into `tools/wheel-relay` as shown below. A strict proof also requires Linux with working `unshare -Urn` (new user/network namespaces). Use a **new** `demo-run` directory.
 
 ```sh
 cd tools/wheel-relay
-python -m wheel_relay --version  # expected: 0.2.0
+python -m wheel_relay --version  # expected: 0.3.0 for this checkout
 mkdir demo-run
 python examples/make_demo.py demo-run/source
 python -m wheel_relay target --output demo-run/target.json
