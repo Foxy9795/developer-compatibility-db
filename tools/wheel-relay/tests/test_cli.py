@@ -195,6 +195,42 @@ class WheelRelayTests(unittest.TestCase):
         self.assertFalse(json.loads(receipt.read_text())["network_isolated"])
         self.assertTrue((d/"pyvenv.cfg").is_file())
 
+    def test_prove_and_install_refuse_invalid_requires_python_before_venv(self):
+        cases = (
+            ("malformed", ">=3.14.*", "invalid Requires-Python"),
+            ("duplicate", ">=3.11\nRequires-Python: >=3.11", "multiple Requires-Python fields"),
+        )
+        for label, field, message in cases:
+            with self.subTest(case=label):
+                name = f"relay-python-{label}"
+                self.write_lock(wheel(self.wheelhouse, name, requires_python=field))
+                bundle = self.base / f"bundle-{label}"
+                self.do_bundle(output=bundle)
+                cmd("verify", "--bundle", bundle, "--trusted-lock", self.lock)
+                venv = self.base / f"venv-{label}"
+                for command, options in (("prove", ()), ("install", ("--venv", venv))):
+                    receipt = self.base / f"{command}-{label}.json"
+                    p = cmd(command, "--bundle", bundle, "--trusted-lock", self.lock,
+                            "--isolation", "pip", "--receipt", receipt, *options, expect=1)
+                    self.assertIn(name.replace("-", "_") + "-1.0-py3-none-any.whl", p.stderr)
+                    self.assertIn(message, p.stderr)
+                    self.assertFalse(receipt.exists())
+                    self.assertFalse(venv.exists())
+
+    def test_prove_allows_valid_or_empty_requires_python(self):
+        self.write_lock(
+            wheel(self.wheelhouse, "relay-python-valid", requires_python=">=3.11") | {"version": "1.0.0"},
+            wheel(self.wheelhouse, "relay-python-empty", requires_python=" "),
+            wheel(self.wheelhouse, "relay-python-absent"),
+        )
+        self.do_bundle()
+        p = cmd("prove", "--bundle", self.bundle, "--trusted-lock", self.lock, "--isolation", "pip")
+        proof = json.loads(p.stdout)
+        self.assertEqual(proof["result"], "pass")
+        self.assertEqual(proof["packages"], {
+            "relay-python-valid": "1.0", "relay-python-empty": "1.0", "relay-python-absent": "1.0",
+        })
+
     def test_pip_fails_missing_transitive_pin_even_if_bundle_is_consistent(self):
         self.write_lock(wheel(self.wheelhouse,"relay-beta",dep="relay-alpha==1.0"))
         self.do_bundle()

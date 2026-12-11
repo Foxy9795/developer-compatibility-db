@@ -10,8 +10,8 @@ import sys
 import sysconfig
 import tempfile
 
-from .bundle import verify
-from .model import RelayError, digest, plain_directory, sha256, sys_tags, wheel_identity
+from .bundle import inspect_wheel, verify
+from .model import RelayError, SpecifierSet, digest, plain_directory, sha256, sys_tags, wheel_identity
 
 SMOKE = re.compile(r"[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\Z", re.ASCII)
 NET_GUARD = r"""
@@ -74,6 +74,18 @@ def offline_runner(isolation):
     run([sys.executable, "-I", "-c", "pass"], timeout=10)
     return run
 
+def _check_staged_requires_python(path):
+    name, version, _, _ = wheel_identity(path.name)
+    headers = inspect_wheel(path, name, version).get_all("Requires-Python", [])
+    if len(headers) > 1:
+        raise RelayError(f"{path.name}: multiple Requires-Python fields")
+    if headers:
+        try:
+            SpecifierSet(str(headers[0]))
+        except ValueError as exc:
+            raise RelayError(f"{path.name}: invalid Requires-Python: {exc}") from exc
+
+
 def certify(bundle, manifest_lock, isolation="netns", destination=None, imports=()):
     manifest, target = verify(bundle, manifest_lock)
     actual = target_here()
@@ -90,7 +102,6 @@ def certify(bundle, manifest_lock, isolation="netns", destination=None, imports=
         plain_directory(destination.absolute().parent)
         if destination.exists() or destination.is_symlink():
             raise RelayError("Install requires a new environment path (does not overwrite)")
-    run = offline_runner(isolation)
     made = False
     try:
         with tempfile.TemporaryDirectory(prefix="wheel-relay-proof-") as scratch:
@@ -102,6 +113,9 @@ def certify(bundle, manifest_lock, isolation="netns", destination=None, imports=
                 shutil.copyfile(bundle / "wheels" / e["file"], f)
                 if sha256(f) != e["sha256"]:
                     raise RelayError(f"{f.name}: changed during authenticated staging")
+                # pip can ignore malformed metadata with a warning and exit zero.
+                _check_staged_requires_python(f)
+            run = offline_runner(isolation)
             reqs = workspace / "requirements.txt"
             reqs.write_text("".join(f"{e['name']}=={e['version']} --hash=sha256:{e['sha256']}\n"
                                     for e in manifest["entries"]), encoding="ascii")
