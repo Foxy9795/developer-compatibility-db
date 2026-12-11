@@ -60,6 +60,39 @@ class WheelRelayTests(unittest.TestCase):
         p=self.do_verify()
         self.assertIn("matched independent lock",p.stdout)
 
+    def test_build_tag_tie_break_preserves_target_and_hash_priorities(self):
+        generic = "py3-none-any"
+        preferred = "cp312-none-any"
+        self.write_target({"tags": [preferred, generic]})
+        cases = (
+            ("numeric", [(2, generic), (9, generic), (10, generic)], (0, 1, 2), 2),
+            ("numeric descending", [(2, generic), (9, generic)], (0, 1), 1),
+            ("suffix", [("2a", generic), ("2b", generic)], (0, 1), 1),
+            ("target first", [(99, generic), (2, preferred)], (0, 1), 1),
+            ("absent tag below numeric", [(None, generic), (0, generic)], (0, 1), 1),
+            ("absent tag alone", [(None, generic)], (0,), 0),
+            ("only approved builds", [(2, generic), (9, generic), (10, generic)], (0, 1), 1),
+            ("unapproved high build skipped", [(2, generic), (10, generic)], (0,), 0),
+        )
+        for index, (label, builds, approved, wanted) in enumerate(cases):
+            with self.subTest(case=label):
+                for artifact in self.wheelhouse.iterdir():
+                    artifact.unlink()
+                pins = [
+                    wheel(self.wheelhouse, "relay-build", tag=tag, build=build,
+                          body=f"BUILD = {build!r}\n")
+                    for build, tag in builds
+                ]
+                locked = pins[0] | {"sha256": [pins[i]["sha256"][0] for i in approved]}
+                self.write_lock(locked)
+                output = self.base / f"build-case-{index}"
+                self.do_bundle(output=output)
+                entry, = json.loads((output / "manifest.json").read_text())["entries"]
+                build, tag = builds[wanted]
+                build_part = f"{build}-" if build is not None else ""
+                self.assertEqual(entry["file"], f"relay_build-1.0-{build_part}{tag}.whl")
+                self.assertEqual(entry["sha256"], pins[wanted]["sha256"][0])
+
     def test_internal_only_is_not_trusted(self):
         self.make_valid()
         p=cmd("verify","--bundle",self.bundle)

@@ -73,16 +73,21 @@ def select(wheelhouse, pins, target):
         if not compatible:
             present = ", ".join(w[0].name for w in sorted(exact or available)[:4]) or "none"
             raise RelayError(f"{name}=={version}: no target-compatible wheel; found {present}; add a pinned wheel for {target['platform']} / Python {target['python']}")
-        candidates = [(min(order[t] for t in tags if t in order), f.name, f)
-                      for f, _, _, tags in compatible]
-        for _, _, f in sorted(candidates):
+        candidates = [(min(order[t] for t in tags if t in order), build_tag, f.name, f)
+                      for f, _, build_tag, tags in compatible]
+        # Stable sorts preserve the filename tie-break when both ranks match.
+        # The lowest target-tag rank wins; the highest (numeric, suffix) build
+        # tag breaks ties, with an absent build tag sorting below a tagged wheel.
+        candidates.sort(key=lambda candidate: candidate[2])
+        candidates.sort(key=lambda candidate: (-candidate[0], candidate[1]), reverse=True)
+        for _, _, _, f in candidates:
             h = sha256(f)
             if h in pin["sha256"]:
                 inspect_wheel(f, name, wheel_identity(f.name)[1])
                 yield pin, f, h
                 break
         else:
-            choices = ", ".join(f.name for _, _, f in sorted(candidates)[:4])
+            choices = ", ".join(f.name for _, _, _, f in candidates[:4])
             raise RelayError(f"{name}=={version}: target-compatible wheel hash is not in the trusted lock ({choices}); obtain the pinned artifact")
 
 def build(wheelhouse, out, pins, target):
