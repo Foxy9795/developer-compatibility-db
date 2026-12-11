@@ -8,12 +8,16 @@ A motivating case is [uv #15519](https://github.com/astral-sh/uv/issues/15519): 
 
 ## Changelog
 
-### 0.3.0 (development candidate)
+### 0.3.1
+
+- Prefer the highest build tag when wheel candidates have the same target compatibility rank. The trusted lock must still approve the selected wheel's hash.
+
+### 0.3.0
 
 - Added `check-pylock` for reviewed single-target PEP 751 v1.0 locks with one named, SHA-256-pinned wheel per package. It checks an existing local bundle against the lock and the trusted target and reports base dependency coverage without downloading or installing wheels.
 - Added installed-console smoke checks for complete bundles, a missing Windows-active dependency, and a mismatched wheel filename. An audit pass is not runtime proof; use `prove` for an offline install test.
 
-The existing stable release is [Wheel Relay 0.2.0](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.2.0). The new command is not part of that release.
+[Wheel Relay 0.3.0 on PyPI](https://pypi.org/project/wheel-relay/0.3.0/) includes `check-pylock`. The earlier 0.2.0 release does not.
 
 ## Quick start
 
@@ -21,7 +25,7 @@ Python 3.11+ with pip, venv, and packaging. For a source checkout, Python's bund
 
 ```sh
 cd tools/wheel-relay
-python -m wheel_relay --version  # expected: 0.3.0 for this checkout
+python -m wheel_relay --version  # expected: 0.3.1 for this checkout
 mkdir demo-run
 python examples/make_demo.py demo-run/source
 python -m wheel_relay target --output demo-run/target.json
