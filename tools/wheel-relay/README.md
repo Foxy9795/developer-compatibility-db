@@ -8,14 +8,43 @@ A motivating case is [uv #15519](https://github.com/astral-sh/uv/issues/15519): 
 
 ## Changelog
 
-### 0.3.0 (development candidate)
+### 0.3.0
 
 - Added `check-pylock` for reviewed single-target PEP 751 v1.0 locks with one named, SHA-256-pinned wheel per package. It checks an existing local bundle against the lock and the trusted target and reports base dependency coverage without downloading or installing wheels.
 - Added installed-console smoke checks for complete bundles, a missing Windows-active dependency, and a mismatched wheel filename. An audit pass is not runtime proof; use `prove` for an offline install test.
 
-The existing stable release is [Wheel Relay 0.2.0](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.2.0). The new command is not part of that release.
+Wheel Relay 0.3.0 is [published on PyPI](https://pypi.org/project/wheel-relay/0.3.0/). The [historical 0.2.0 GitHub release](https://github.com/Foxy9795/developer-compatibility-db/releases/tag/wheel-relay-v0.2.0) does not include `check-pylock`.
 
 ## Quick start
+
+### Install from PyPI
+
+Use Python 3.11 or newer with pip and venv. Run these commands in a fresh directory on a machine with PyPI access:
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+PIP_CONFIG_FILE=/dev/null python -I -m pip --isolated --disable-pip-version-check install --index-url https://pypi.org/simple --only-binary=:all: "wheel-relay==0.3.0"
+wheel-relay --version  # expected: 0.3.0
+wheel-relay check-pylock --help
+```
+
+In Windows PowerShell, activate with `.\.venv\Scripts\Activate.ps1` instead of the POSIX activation line. Set `$env:PIP_CONFIG_FILE = "nul"` separately and omit the `PIP_CONFIG_FILE=/dev/null` prefix. If activation is blocked, call `.\.venv\Scripts\python.exe` and `.\.venv\Scripts\wheel-relay.exe` directly instead.
+
+`--only-binary=:all:` selects wheels instead of source distributions. It does not verify hashes against an independently trusted list.
+
+### Install without an index
+
+On a trusted connected machine, prepare a wheelhouse and a reviewed, hash-pinned requirements file named `offline-requirements.txt` with `wheel-relay==0.3.0` and an exact Python-compatible `packaging` version satisfying `packaging>=24`. Independently verify the wheel SHA-256 digests, then transfer the files and authenticate the requirements file separately. In a fresh activated virtual environment, install using only the local wheelhouse:
+
+```sh
+PIP_CONFIG_FILE=/dev/null python -I -m pip --isolated --disable-pip-version-check install --no-index --find-links wheelhouse --only-binary=:all: --require-hashes -r offline-requirements.txt
+wheel-relay --version  # expected: 0.3.0
+```
+
+Use the same `PIP_CONFIG_FILE` adjustment on Windows. `--no-index` disables package indexes; it is not operating-system-level network isolation. Keep the requirements file limited to exact named pins and hashes, without URL or index directives.
+
+### Run the repository demo
 
 Python 3.11+ with pip, venv, and packaging. For a source checkout, Python's bundled pip copy of packaging is a fallback if the public package is not installed. From the Developer Compatibility DB checkout root, change into `tools/wheel-relay` as shown below. A strict proof also requires Linux with working `unshare -Urn` (new user/network namespaces). Use a **new** `demo-run` directory.
 
