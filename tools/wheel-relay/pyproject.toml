@@ -13,6 +13,10 @@ license-files = ["LICENSE"]
 dependencies = ["packaging>=24"]
 keywords = ["offline", "deployment", "wheelhouse", "reproducibility", "airgap"]
 
+[project.urls]
+Repository = "https://github.com/Foxy9795/developer-compatibility-db"
+Issues = "https://github.com/Foxy9795/developer-compatibility-db/issues"
+
 [project.scripts]
 wheel-relay = "wheel_relay.cli:main"
 
