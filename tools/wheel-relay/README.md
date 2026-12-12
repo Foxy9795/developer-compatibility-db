@@ -8,6 +8,10 @@ A motivating case is [uv #15519](https://github.com/astral-sh/uv/issues/15519): 
 
 ## Changelog
 
+### 0.3.2
+
+- Added `verify --json`: a schema-versioned, read-only receipt of exact bundle and trusted-input checks. It does not prove installation.
+
 ### 0.3.1
 
 - Prefer the highest build tag when wheel candidates have the same target compatibility rank. The trusted lock must still approve the selected wheel's hash.
@@ -24,17 +28,17 @@ A motivating case is [uv #15519](https://github.com/astral-sh/uv/issues/15519): 
 For the published release, start with Python 3.11 or later in a fresh virtual environment:
 
 ```sh
-python -m pip install "wheel-relay==0.3.1"
+python -m pip install "wheel-relay==0.3.2"
 wheel-relay --version
 ```
 
-Compare the distribution digest with [the PyPI release files](https://pypi.org/project/wheel-relay/0.3.1/#files) when preparing an offline transfer. The source-checkout demo below builds two small fixture wheels locally; it does not download them from PyPI.
+Compare the distribution digest with [the PyPI release files](https://pypi.org/project/wheel-relay/0.3.2/#files) when preparing an offline transfer. The source-checkout demo below builds two small fixture wheels locally; it does not download them from PyPI.
 
 Python 3.11+ with pip, venv, and packaging. For a source checkout, Python's bundled pip copy of packaging is a fallback if the public package is not installed. From the Developer Compatibility DB checkout root, change into `tools/wheel-relay` as shown below. A strict proof also requires Linux with working `unshare -Urn` (new user/network namespaces). Use a **new** `demo-run` directory.
 
 ```sh
 cd tools/wheel-relay
-python -m wheel_relay --version  # expected: 0.3.1 for this checkout
+python -m wheel_relay --version  # expected: 0.3.2 for this checkout
 mkdir demo-run
 python examples/make_demo.py demo-run/source
 python -m wheel_relay target --output demo-run/target.json
