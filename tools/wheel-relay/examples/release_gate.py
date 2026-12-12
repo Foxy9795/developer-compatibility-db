@@ -109,6 +109,14 @@ def audit_wheel(expected):
                 bundle = root / f"{sys_platform}-{size}"
                 run("bundle", "--wheelhouse", fixtures, "--lock", lock, "--target", target_file, "--output", bundle)
                 run("verify", "--bundle", bundle, "--trusted-lock", lock, "--trusted-target", target_file)
+                result = run("verify", "--bundle", bundle, "--trusted-lock", lock,
+                             "--trusted-target", target_file, "--json")
+                require(json.loads(result.stdout) == {
+                    "schema": 1, "status": "pass", "scope": "bundle-verification", "wheels": size,
+                    "manifest_sha256": hashlib.sha256((bundle / "manifest.json").read_bytes()).hexdigest(),
+                    "target_sha256": target_sha256, "matched_trusted_lock": True,
+                    "matched_trusted_target": True, "runtime_proven": False,
+                }, "Unexpected installed transfer verification receipt")
                 error = sys_platform == "win32" and size == 1
                 result = run("check-deps", "--bundle", bundle, "--trusted-lock", lock, "--marker-env", marker_file,
                              rc=1 if error else 0)

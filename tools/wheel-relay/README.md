@@ -86,6 +86,27 @@ on the target for a real offline install.
 4. **Prove on the target.** Run `prove` with the target interpreter and the separate trusted lock. It creates and removes a temporary venv. Use `--smoke-import` for specific application modules if appropriate. A compatible tag or passing `verify` alone is not a runtime claim.
 5. **Install.** Run `install` with the same options plus `--venv /new/path` to keep the verified environment. It refuses to overwrite an existing venv. The bundle can be moved; a created venv should not be moved.
 
+### Use transfer verification in CI
+
+`verify --json` writes one versioned JSON object on success and no stdout
+on verification failure (stderr explains the failure; exit nonzero).
+By default the text message is unchanged. In schema 1, the result contains
+`status: "pass"`, `scope: "bundle-verification"`, `wheels`, and SHA-256
+digests of the canonical manifest and target document. Require
+`matched_trusted_lock` and `matched_trusted_target` to be true if the job
+must match both independently sourced inputs. A true value only means
+an input supplied to this invocation matched; it does not authenticate its
+provenance. A false value indicates no matching external input was supplied.
+
+```sh
+wheel-relay verify --bundle ./bundle --trusted-lock ./reviewed-lock.json \
+  --trusted-target ./expected-target.json --json > transfer-result.json
+```
+
+`runtime_proven` is always false in this output. Keep the native install
+and runtime smoke checks as separate gates. Do not reuse a previous
+result if verification fails or upload private wheel inventories.
+
 ### What a pass buys you
 
 | Gate | Evidence | What it does **not** prove |

@@ -98,6 +98,43 @@ class WheelRelayTests(unittest.TestCase):
         p=cmd("verify","--bundle",self.bundle)
         self.assertIn("internal consistency only",p.stdout)
 
+    def test_verify_json_bindings_and_transfer_only_scope(self):
+        self.make_valid()
+        args = ("verify", "--bundle", self.bundle, "--json")
+        expected = {"schema": 1, "status": "pass", "scope": "bundle-verification", "wheels": 2,
+                    "manifest_sha256": hashlib.sha256((self.bundle / "manifest.json").read_bytes()).hexdigest(),
+                    "target_sha256": hashlib.sha256((self.bundle / "target.json").read_bytes()).hexdigest(),
+                    "matched_trusted_lock": False, "matched_trusted_target": False, "runtime_proven": False}
+        for check_lock in (False, True):
+            for check_target in (False, True):
+                optional = (("--trusted-lock", self.lock) if check_lock else ()) + (
+                    ("--trusted-target", self.target) if check_target else ())
+                p = cmd(*args, *optional)
+                self.assertFalse(p.stderr)
+                self.assertEqual(json.loads(p.stdout), expected | {
+                    "matched_trusted_lock": check_lock, "matched_trusted_target": check_target})
+        self.assertEqual(self.do_verify().stdout,
+                         "PASS: 2 wheels; matched independent lock. Runtime install not yet proven.\n")
+
+    def test_verify_json_failure_has_no_receipt(self):
+        self.make_valid()
+        args = ("verify", "--bundle", self.bundle, "--json")
+        lock = json.loads(self.lock.read_text())
+        self.write_lock(lock["packages"][0])
+        p = cmd(*args, "--trusted-lock", self.lock, expect=1)
+        self.assertEqual(p.stdout, "")
+        self.assertIn("independent trusted lock", p.stderr)
+        self.write_target({"platform": "different-platform"})
+        p = cmd(*args, "--trusted-target", self.target, expect=1)
+        self.assertEqual(p.stdout, "")
+        self.assertIn("independent trusted target", p.stderr)
+        path = next((self.bundle / "wheels").iterdir())
+        original = path.read_bytes()
+        path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+        p = cmd(*args, expect=1)
+        self.assertEqual(p.stdout, "")
+        self.assertIn("SHA-256 mismatch", p.stderr)
+
     def test_no_overwrite_input_or_bundle(self):
         self.make_valid()
         original=(self.bundle/"manifest.json").read_bytes()
