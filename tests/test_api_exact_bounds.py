@@ -8,7 +8,7 @@ import unittest
 
 TOOL = Path(__file__).resolve().parents[1] / 'tools' / 'api-breakcheck'
 sys.path.insert(0, str(TOOL))
-from api_breakcheck import Document, bound_float_parser, unique_json
+from api_breakcheck import Document, exact_float_parser, unique_json
 
 CLI = TOOL / 'api_breakcheck.py'
 
@@ -102,15 +102,21 @@ class ExactBounds(unittest.TestCase):
                 self.assertEqual(self.run_pair(old, new), expected)
 
     def test_selective_lexing_preserves_other_value_shapes(self):
-        source = r'{"noise":[-8.5e-7," 0.31 \"maximum\":8.8",{"default":1.20}],"ma\u0078imum":0.30000000000000001,"ordinary":0.30000000000000001,"enum":[true,1,1.1e0],"default":1.00}'
-        parsed = json.loads(source, object_pairs_hook=unique_json, parse_float=bound_float_parser(source))
+        source = r'{"noise":[-8.5e-7," 0.31 \"maximum\":8.8",{"default":1.20}],"ma\u0078imum":0.30000000000000001,"ordinary":0.30000000000000001,"enum":[true,1,1.1e0,1.10000000000000001],"default":1.00}'
+        parsed = json.loads(source, object_pairs_hook=unique_json, parse_float=exact_float_parser(source))
         self.assertEqual(parsed['maximum'].token, '0.30000000000000001')
         self.assertIs(type(parsed['ordinary']), float)
         self.assertIs(type(parsed['noise'][0]), float)
+        self.assertIs(type(parsed['default']), float)
+        self.assertEqual([item.token for item in parsed['enum'][2:]],
+                         ['1.1e0', '1.10000000000000001'])
         self.assertEqual(json.dumps(parsed, sort_keys=True), json.dumps(json.loads(source), sort_keys=True))
         validated = Document({'openapi': '3.0.3', 'paths': {}})
         schema = validated.schema({'type': 'number', 'enum': parsed['enum'], 'default': parsed['default']}, 'fixture', ())
-        self.assertIn(('bool', True), schema['enum'])
-        self.assertIn(('number', 1), schema['enum'])
-        self.assertIn(('number', 1.1), schema['enum'])
+        self.assertEqual(schema['enum'], {
+            ('bool', True),
+            ('number', 2, '1', '1'),
+            ('number', 2, '1', '11'),
+            ('number', 2, '1', '110000000000000001'),
+        })
         self.assertEqual(schema['default'], '1.0')

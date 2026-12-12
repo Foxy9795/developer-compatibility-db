@@ -67,6 +67,8 @@ project roots omitted from the lock or a runtime installation. Keep inputs
 stable during the audit; this is not a filesystem snapshot. Use `prove`
 on the target for a real offline install.
 
+`prove` and `install` also check the staged wheels for invalid or duplicate `Requires-Python` fields before creating the environment. A missing field or an empty specifier adds no restriction. Pip still evaluates valid version constraints against the target interpreter; `bundle` and `verify` remain transfer checks.
+
 ## Real deployments
 
 1. **Collect the target profile.** Run `target` using the Python interpreter you intend to deploy with. Recording the real interpreter (or a representative CI image) is better than guessing the ABI from an OS name.
