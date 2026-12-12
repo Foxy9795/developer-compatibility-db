@@ -9,17 +9,20 @@ import hashlib
 import io
 import json
 from pathlib import Path
+from platform import python_version
 import re
 import sys
 from urllib.request import Request, urlopen
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.tags import parse_tag
+from packaging.tags import parse_tag, sys_tags
 from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 
 LIMIT = 8 * 1024 * 1024
 NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?")
+TARGET_ID = re.compile(r"[A-Za-z0-9_.-]{1,80}")
+MAX_TARGET_TAGS = 5000
 
 
 def release_identity(name, version):
@@ -101,6 +104,29 @@ def checked_snapshot(s):
     return s
 
 
+def native_target(target_id, required=True):
+    if not TARGET_ID.fullmatch(target_id):
+        raise ValueError("invalid target id")
+    tags = list(dict.fromkeys(map(str, sys_tags())))
+    if not tags or len(tags) > MAX_TARGET_TAGS:
+        raise ValueError("expected a nonempty bounded tag list")
+    return {"id": target_id, "python": str(Version(python_version())),
+            "tags": tags, "required": required}
+
+
+def assemble_matrix(pins, targets):
+    packages = []
+    for pin in pins:
+        name, separator, version = pin.partition("==")
+        if not separator:
+            raise ValueError("expected a pin in NAME==VERSION form")
+        normalized_name, normalized_version = release_identity(name, version)
+        packages.append({"name": normalized_name, "version": str(normalized_version)})
+    matrix = {"schema_version": 1, "packages": packages, "targets": targets}
+    validate_matrix(matrix)
+    return matrix
+
+
 def validate_matrix(obj):
     if obj["schema_version"] != 1:
         raise ValueError("unsupported matrix schema")
@@ -108,11 +134,11 @@ def validate_matrix(obj):
     targets = {}
     for spec in obj["targets"]:
         tid = spec["id"]
-        if not isinstance(tid,str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}",tid) or tid in targets:
+        if not isinstance(tid,str) or not TARGET_ID.fullmatch(tid) or tid in targets:
             raise ValueError("invalid or duplicate target id")
         version = Version(spec["python"])
         tags = spec["tags"]
-        if not isinstance(tags,list) or not tags or len(tags) > 5000:
+        if not isinstance(tags,list) or not tags or len(tags) > MAX_TARGET_TAGS:
             raise ValueError("expected a nonempty bounded tag list")
         if any(not re.fullmatch(r"[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+",t)
                or t.count(".")>20 for t in tags):
@@ -245,6 +271,14 @@ def main(argv=None):
     sp=p.add_subparsers(dest="cmd",required=True)
     cap=sp.add_parser("capture",help="record a pinned PyPI release")
     cap.add_argument("package");cap.add_argument("version");cap.add_argument("--out",required=True)
+    target = sp.add_parser("target", help="export this interpreter’s wheel tags for a matrix")
+    target.add_argument("--id", required=True, help="target identifier to use in the matrix")
+    target.add_argument("--out", required=True, help="new JSON file to create")
+    target.add_argument("--optional", action="store_true", help="make this target advisory")
+    matrix = sp.add_parser("matrix", help="create a matrix from exact pins and exported targets")
+    matrix.add_argument("--pin", action="append", required=True, metavar="NAME==VERSION")
+    matrix.add_argument("--target", action="append", required=True, metavar="TARGET.json")
+    matrix.add_argument("--out", required=True, help="new matrix file to create")
     for verb in ("check","explain"):
         sub=sp.add_parser(verb)
         sub.add_argument("--matrix",required=True);sub.add_argument("--snapshot",action="append",default=[])
@@ -256,6 +290,13 @@ def main(argv=None):
         if a.cmd=="capture":
             s=capture(a.package,a.version)
             safe_write(a.out,output(s,"json"))
+            return 0
+        if a.cmd == "target":
+            safe_write(a.out, output(native_target(a.id, required=not a.optional), "json"))
+            return 0
+        if a.cmd == "matrix":
+            matrix = assemble_matrix(a.pin, [read(path) for path in a.target])
+            safe_write(a.out, output(matrix, "json"))
             return 0
         if a.cmd=="diff":
             print(output(diff(read(a.before),read(a.after)),"json"),end="")
