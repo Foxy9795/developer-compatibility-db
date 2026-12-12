@@ -143,6 +143,27 @@ class CompatibilityTests(unittest.TestCase):
                 db.safe_write(p, "replacement")
             self.assertEqual(p.read_text(), "initial")
 
+    def test_native_target_cli_exports_a_usable_matrix_entry(self):
+        cli = [sys.executable, str(ROOT / "compatdb.py"), "target"]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "target.json"
+            args = cli + ["--id", "native", "--out", str(path), "--optional"]
+            subprocess.run(args, check=True)
+            profile = json.loads(path.read_text("utf-8"))
+            self.assertEqual(profile["id"], "native")
+            self.assertFalse(profile["required"])
+            self.assertEqual(len(profile["tags"]), len(set(profile["tags"])))
+            self.assertIn("py3-none-any", profile["tags"])
+            config = matrix()
+            config["targets"] = [profile]
+            self.check_one(record(wheel("demo-1-py3-none-any.whl")), cfg=config, state="matching-wheel", code=0)
+            self.assertEqual(subprocess.run(args, capture_output=True).returncode, 2)
+            self.assertEqual(json.loads(path.read_text("utf-8")), profile)
+            invalid = Path(directory) / "invalid.json"
+            args = cli + ["--id", "windows / amd64", "--out", str(invalid)]
+            self.assertEqual(subprocess.run(args, capture_output=True).returncode, 2)
+            self.assertFalse(invalid.exists())
+
     def test_real_pyarrow_receipt_and_cli(self):
         matrix_file = EXAMPLES/"pyarrow-matrix.json"
         snapshot_file = EXAMPLES/"pyarrow-22.0.0.snapshot.json"
