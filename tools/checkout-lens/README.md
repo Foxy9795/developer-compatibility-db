@@ -16,12 +16,19 @@ store with `git fsck --strict` did not identify the objectionable pair.
 Python 3.10+ and Git supporting `rev-parse --end-of-options` are required.
 No Python runtime dependencies.
 
+From the root of the Developer Compatibility DB checkout, install Checkout
+Lens specifically (installing `.` there installs the umbrella's Compat DB
+tool instead). Point `--repo` at the repository you want to inspect:
+
 ```sh
-python -m pip install .
-checkout-lens --repo . --ref HEAD
-checkout-lens --repo path/to/repo.git --base main --ref feature --format json
-checkout-lens --repo . --ref HEAD --profile mac-default
+python -m pip install ./tools/checkout-lens
+checkout-lens --repo /path/to/worktree --ref HEAD
+checkout-lens --repo /path/to/repo.git --base main --ref feature --format json
+checkout-lens --repo /path/to/worktree --ref HEAD --profile mac-default
 ```
+
+Without installing, the same CLI is available as
+`python tools/checkout-lens/checkout_lens.py` from the umbrella root.
 
 Exit code **0** means no new findings, **1** means new findings were detected,
 and **2** means input or Git processing failed. Omitting `--base` reports every
@@ -40,6 +47,34 @@ results. It only examines objects available locally; it never fetches.
 - This checks filenames, not contents, symlink targets, mount configuration,
   Windows long-path policies, network filesystem semantics, or Git security.
   Case-sensitive filesystems may accept paths a profile flags.
+
+## Try a baseline comparison without checking out anything
+
+From the umbrella root, with the CLI installed, run this POSIX shell example.
+It creates a scratch bare repository, so the example paths are never written
+to a worktree. The Windows profile is a model, not a native Windows test.
+
+```sh
+scratch=$(mktemp -d)
+PYTHONPATH=tools/checkout-lens python - "$scratch/fixture.git" <<'PYTHON'
+import sys
+from fixture import make
+
+make(sys.argv[1], {
+    "baseline": ["notes.txt", "NUL.txt"],
+    "unrelated": ["notes.txt", "NUL.txt", "ordinary.txt"],
+    "changed": ["notes.txt", "report?.txt"],
+})
+PYTHON
+checkout-lens --repo "$scratch/fixture.git" --base baseline --ref unrelated --profile windows
+checkout-lens --repo "$scratch/fixture.git" --base baseline --ref changed --profile windows --format json
+```
+
+The first command exits **0**: `NUL.txt` was already present in the baseline.
+The second intentionally exits **1**: JSON shows `report?.txt` as new and
+`NUL.txt` as resolved. For your own audit, use the base and candidate refs
+available in the repository you named, not the illustrative ref names here.
+When finished, remove only the scratch directory created for this example.
 
 ## Compared with existing tools
 
