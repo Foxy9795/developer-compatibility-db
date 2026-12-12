@@ -9,7 +9,7 @@ from . import __version__
 from .bundle import build, verify
 from .deps import check_dependencies, marker_environment
 from .install import certify, target_here
-from .model import RelayError, canonical, lock, plain_directory, profile, read_json
+from .model import RelayError, canonical, digest, lock, plain_directory, profile, read_json
 from .requirements import from_requirements
 
 def emit(data, output=None):
@@ -47,6 +47,7 @@ def parser():
     path_arg(p, "--bundle")
     path_arg(p, "--trusted-lock", optional=True, help="independently sourced trusted lock; otherwise only consistency is checked")
     path_arg(p, "--trusted-target", optional=True)
+    p.add_argument("--json", action="store_true", help="emit a versioned transfer verification result")
     for cmd, description in (("prove", "prove a fresh offline installation without keeping the venv"),
                              ("install", "verify then install into a new user-selected venv")):
         p=s.add_parser(cmd, help=description)
@@ -82,8 +83,16 @@ def main(argv=None):
             m,_=verify(a.bundle,
                        lock(read_json(a.trusted_lock)) if a.trusted_lock else None,
                        profile(read_json(a.trusted_target)) if a.trusted_target else None)
-            trust = "matched independent lock" if a.trusted_lock else "internal consistency only"
-            print(f"PASS: {len(m['entries'])} wheels; {trust}. Runtime install not yet proven.")
+            if a.json:
+                emit({"schema": 1, "status": "pass", "scope": "bundle-verification",
+                      "wheels": len(m["entries"]), "manifest_sha256": digest(m),
+                      "target_sha256": m["target_sha256"],
+                      "matched_trusted_lock": a.trusted_lock is not None,
+                      "matched_trusted_target": a.trusted_target is not None,
+                      "runtime_proven": False})
+            else:
+                trust = "matched independent lock" if a.trusted_lock else "internal consistency only"
+                print(f"PASS: {len(m['entries'])} wheels; {trust}. Runtime install not yet proven.")
         else:
             if a.receipt:
                 plain_directory(a.receipt.absolute().parent)
