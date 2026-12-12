@@ -56,6 +56,52 @@ class ReleaseGateTests(unittest.TestCase):
         shape["properties"]["state"]["enum"].append("unknown")
         self.assertEqual(self.check(doc)[1]["issues"][0]["rule"], "response-schema")
 
+    def test_numeric_enums_compare_exact_mathematical_values(self):
+        def spec(request_values, response_values):
+            schema = lambda key: {"type": "number", "enum": [key]}
+            doc = {"openapi": "3.0.3", "info": {"title": "precision", "version": "1"},
+                   "paths": {"/widget": {"post": {
+                       "requestBody": {"required": True, "content": {
+                           "application/json": {"schema": schema("REQUEST")}}},
+                       "responses": {"200": {"description": "saved", "content": {
+                           "application/json": {"schema": {"type": "object",
+                               "properties": {"reading": schema("RESPONSE")}}}}}}
+                   }}}}
+            return (json.dumps(doc).replace('"REQUEST"', request_values)
+                    .replace('"RESPONSE"', response_values))
+
+        baseline = spec("0.1", "0.1")
+        code, report = self.check(spec("0.10000000000000001", "0.10000000000000001"), baseline)
+        self.assertEqual(code, 1)
+        self.assertEqual({i["rule"] for i in report["issues"]},
+                         {"request-schema", "response-schema"})
+        self.assertTrue(all(i["severity"] == "breaking" for i in report["issues"]))
+
+        for old, new in (("0.1", "1e-1"), ("1", "1.0"), ("1", "1e0"), ("-0.0", "0e0"),
+                         ("-12.00", "-1.2e1"), ("9007199254740993", "9007199254740993.0")):
+            with self.subTest(old=old, new=new):
+                self.assertEqual(self.check(spec(new, new), spec(old, old))[0], 0)
+
+        # The values are close enough for binary float to collapse them, but
+        # must remain distinct rather than being rejected as duplicate inputs.
+        self.assertEqual(self.check(
+            spec("0.1, 0.10000000000000001", "0.1"), baseline)[0], 0)
+        self.assertEqual(self.check(spec("1, 1e0", "0.1"), baseline)[0], 2)
+        self.assertEqual(self.check(spec("[0.1]", "0.1"), baseline)[0], 2)
+
+        # Escaped member names and enum-looking strings must not confuse the
+        # token scanner or cause it to select the wrong float.
+        escaped = spec("0.10000000000000001", "0.1").replace(
+            '"enum"', r'"\u0065num"').replace('"precision"', r'"enum: [9.2, 4e1]"')
+        code, report = self.check(escaped, baseline)
+        self.assertEqual(code, 1)
+        self.assertEqual({i["rule"] for i in report["issues"]}, {"request-schema"})
+
+        # With type omitted, distinct JSON primitive kinds may coexist.
+        mixed = spec("true, 1.0", "0.1").replace('"type": "number", ', '', 1)
+        mixed_baseline = spec("true, 1", "0.1").replace('"type": "number", ', '', 1)
+        self.assertEqual(self.check(mixed, mixed_baseline)[0], 0)
+
     def test_security_and_extra_status_block_for_review(self):
         doc, op, _ = self.edit()
         doc["security"] = [{"bearer": []}]

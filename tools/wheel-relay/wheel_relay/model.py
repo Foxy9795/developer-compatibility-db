@@ -25,10 +25,25 @@ NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?\Z", re.ASCII)
 HEX = re.compile(r"[a-f0-9]{64}\Z", re.ASCII)
 VERSION = re.compile(r"[A-Za-z0-9.!+_-]{1,90}\Z", re.ASCII)
 WHEEL = re.compile(r"[A-Za-z0-9_.!+-]{1,250}\.whl\Z", re.ASCII)
+_UNTAGGED_CPYTHON = re.compile(
+    r"(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){2}\+",
+    re.ASCII,
+)
 ATOMIC_TAG = re.compile(r"[a-z0-9_]+-[a-z0-9_]+-[a-z0-9_]+\Z", re.ASCII)
 
 class RelayError(Exception):
     """A user-correctable rejected input or failed verification."""
+
+def python_full_version_for_audit(env):
+    """Return the Requires-Python and marker versions, leaving saved evidence alone."""
+    value = env["python_full_version"]
+    if (env.get("implementation_name") == "cpython" and isinstance(value, str)
+            and _UNTAGGED_CPYTHON.fullmatch(value)):
+        # Untagged final CPython: pip uses its release tuple for Requires-Python;
+        # packaging treats the bare '+' as '+local' for marker evaluation.
+        return value[:-1], value + "local"
+    return value, value
+
 
 def canonical(data):
     return (json.dumps(data, sort_keys=True, indent=2, ensure_ascii=True) + "\n").encode("ascii")

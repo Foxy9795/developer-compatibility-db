@@ -3,7 +3,7 @@ from .bundle import verify
 from .model import (
     RelayError, Requirement, SpecifierSet, UndefinedComparison,
     UndefinedEnvironmentName, Version, canonicalize_name, default_environment,
-    digest, require_fields,
+    digest, python_full_version_for_audit, require_fields,
 )
 
 
@@ -17,7 +17,8 @@ def check_dependencies(bundle, trusted_lock, saved, *, trusted_target=None, arti
     require_fields(env, " ".join(default_environment()), "Marker values")
     if not all(isinstance(value, str) and len(value) <= 4096 for value in env.values()):
         raise RelayError("Marker values must be bounded strings")
-    version = Version(env["python_full_version"])
+    requires_python_version, marker_version = python_full_version_for_audit(env)
+    version = Version(requires_python_version)
     metadata = {}
     manifest, target = verify(bundle, trusted_lock, trusted_target, inspect=metadata.__setitem__)
     if artifacts is not None:
@@ -33,7 +34,7 @@ def check_dependencies(bundle, trusted_lock, saved, *, trusted_target=None, arti
         env["python_version"] != target["python"] or
         f"{version.major}.{version.minor}" != target["python"]):
         raise RelayError("Marker Python version or implementation disagrees with bundle target")
-    configured_env = dict(env, extra="")
+    configured_env = dict(env, python_full_version=marker_version, extra="")
     installed = {p["name"]: Version(p["version"]) for p in trusted_lock["packages"]}
     active = 0
     problems = []

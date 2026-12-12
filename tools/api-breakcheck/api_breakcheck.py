@@ -75,25 +75,38 @@ def finite_float(value):
     return result
 
 
-RAW_TOKEN = re.compile(r'"|-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?')
-BOUND_COLON = re.compile(r"[ \r\n\t]*:[ \r\n\t]*")
+RAW_TOKEN = re.compile(r'"|[\[\]{}]|-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?')
+MEMBER_COLON = re.compile(r"[ \r\n\t]*:[ \r\n\t]*")
 
 
-def bound_float_parser(source):
-    """Find float ordinals for direct bound members, skipping JSON strings."""
-    if not any(marker in source for marker in ('"minimum"', '"maximum"', "\\u00")):
+def exact_float_parser(source):
+    """Retain float tokens only for direct bounds and scalar enum elements."""
+    if not any(marker in source for marker in ('"minimum"', '"maximum"', '"enum"', "\\u00")):
         return finite_float
     cursor = ordinal = 0
-    bound_start = -1
+    bound_start = enum_start = -1
+    depth = 0
+    enum_depths = []
     selected = array("I")
     while match := RAW_TOKEN.search(source, cursor):
-        if match[0] == '"':
+        token = match[0]
+        if token == '"':
             key, cursor = json.decoder.scanstring(source, match.end(), True)
-            colon = BOUND_COLON.match(source, cursor) if key in {"minimum", "maximum"} else None
-            bound_start = colon.end() if colon else -1
+            colon = MEMBER_COLON.match(source, cursor) if key in {"minimum", "maximum", "enum"} else None
+            start = colon.end() if colon else -1
+            bound_start = start if key in {"minimum", "maximum"} else -1
+            enum_start = start if key == "enum" else -1
         else:
-            if match[1] or match[2]:
-                if match.start() == bound_start:
+            if token in "[{":
+                depth += 1
+                if token == "[" and match.start() == enum_start:
+                    enum_depths.append(depth)
+            elif token in "]}":
+                if token == "]" and enum_depths and enum_depths[-1] == depth:
+                    enum_depths.pop()
+                depth -= 1
+            elif match[1] or match[2]:
+                if match.start() == bound_start or (enum_depths and enum_depths[-1] == depth):
                     selected.append(ordinal)
                 ordinal += 1
             cursor = match.end()
@@ -200,7 +213,9 @@ def enum_keys(value, loc):
         if type(elem) in (list, dict):
             raise Unsupported(f"{loc}: complex enum values are unsupported")
         if type(elem) in (int, float, JsonFloat):
-            elem = ("number", elem)
+            sign, order, digits = exact_bound(elem)
+            # Equivalent exponent and decimal spellings can yield signed zero order.
+            elem = ("number", sign, "0" if order == "-0" else order, digits)
         else:
             elem = (type(elem).__name__, elem)
         if elem in result:
@@ -609,7 +624,7 @@ def read(label, path):
             raise Unsupported("document exceeds 8 MiB")
         source = raw.decode("utf-8-sig")
         root = json.loads(source, object_pairs_hook=unique_json,
-                          parse_constant=invalid_constant, parse_float=bound_float_parser(source))
+                          parse_constant=invalid_constant, parse_float=exact_float_parser(source))
         return Document(root), sha256(raw)
     except (OSError, ValueError, RecursionError) as exc:
         raise Unsupported(f"{label}: {exc}") from None
