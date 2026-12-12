@@ -21,6 +21,15 @@ A motivating case is [uv #15519](https://github.com/astral-sh/uv/issues/15519): 
 
 ## Quick start
 
+For the published release, start with Python 3.11 or later in a fresh virtual environment:
+
+```sh
+python -m pip install "wheel-relay==0.3.1"
+wheel-relay --version
+```
+
+Compare the distribution digest with [the PyPI release files](https://pypi.org/project/wheel-relay/0.3.1/#files) when preparing an offline transfer. The source-checkout demo below builds two small fixture wheels locally; it does not download them from PyPI.
+
 Python 3.11+ with pip, venv, and packaging. For a source checkout, Python's bundled pip copy of packaging is a fallback if the public package is not installed. From the Developer Compatibility DB checkout root, change into `tools/wheel-relay` as shown below. A strict proof also requires Linux with working `unshare -Urn` (new user/network namespaces). Use a **new** `demo-run` directory.
 
 ```sh

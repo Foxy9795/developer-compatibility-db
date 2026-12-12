@@ -12,6 +12,18 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = ["packaging>=24"]
 keywords = ["offline", "deployment", "wheelhouse", "reproducibility", "airgap"]
+classifiers = [
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Software Development :: Build Tools",
+]
+
+[project.urls]
+Source = "https://github.com/Foxy9795/developer-compatibility-db"
+Documentation = "https://github.com/Foxy9795/developer-compatibility-db/tree/main/tools/wheel-relay"
+Issues = "https://github.com/Foxy9795/developer-compatibility-db/issues"
+Changelog = "https://github.com/Foxy9795/developer-compatibility-db/blob/main/tools/wheel-relay/README.md#changelog"
 
 [project.scripts]
 wheel-relay = "wheel_relay.cli:main"

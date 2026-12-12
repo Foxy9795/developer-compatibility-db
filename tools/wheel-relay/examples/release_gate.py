@@ -1,7 +1,7 @@
 """Smoke-test an installed Wheel Relay wheel using synthetic, network-free bundles."""
 import argparse
 import hashlib
-from importlib.metadata import version
+from importlib.metadata import metadata, version
 import json
 import os
 from pathlib import Path
@@ -52,6 +52,17 @@ def audit_wheel(expected):
     require(Path(wheel_relay.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()),
             "Wheel Relay was not imported from the active virtual environment")
     require(version("wheel-relay") == wheel_relay.__version__ == expected, "Unexpected installed version")
+    package_metadata = metadata("wheel-relay")
+    project_urls = package_metadata.get_all("Project-URL", [])
+    require(len(project_urls) == 4, "Expected exactly four Wheel Relay Project-URL headers")
+    links = dict(value.split(", ", 1) for value in project_urls)
+    repo = "https://github.com/Foxy9795/developer-compatibility-db"
+    require(links == {
+        "Source": repo,
+        "Documentation": f"{repo}/tree/main/tools/wheel-relay",
+        "Issues": f"{repo}/issues",
+        "Changelog": f"{repo}/blob/main/tools/wheel-relay/README.md#changelog",
+    }, "Wheel metadata is missing the release's source, documentation or support links")
     command = Path(sysconfig.get_path("scripts")) / ("wheel-relay.exe" if os.name == "nt" else "wheel-relay")
     env = os.environ.copy()
     for name in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP"):
