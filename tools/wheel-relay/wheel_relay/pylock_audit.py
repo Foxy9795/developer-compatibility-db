@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from .deps import check_dependencies
 from .model import (
     HEX, MAX_JSON, RelayError, SpecifierSet, Version, canonicalize_name, digest, lock,
-    plain_file, require_fields, wheel_identity,
+    plain_file, python_full_version_for_audit, require_fields, wheel_identity,
 )
 
 LOCK_NAME = re.compile(r"pylock(?:\.[A-Za-z0-9_-]+)?\.toml\Z")
@@ -94,7 +94,8 @@ def audit(bundle, path, target, saved):
     require_fields(saved, "schema target_sha256 environment", "Marker environment")
     if saved["target_sha256"] != digest(target):
         raise RelayError("marker evidence does not match the trusted target")
-    version = Version(saved["environment"]["python_full_version"])
+    requires_python_version, _ = python_full_version_for_audit(saved["environment"])
+    version = Version(requires_python_version)
     try:
         parsed = tomllib.loads(raw.decode("utf-8"))
     except RecursionError as exc:
