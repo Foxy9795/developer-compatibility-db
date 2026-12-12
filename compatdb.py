@@ -114,6 +114,19 @@ def native_target(target_id, required=True):
             "tags": tags, "required": required}
 
 
+def assemble_matrix(pins, targets):
+    packages = []
+    for pin in pins:
+        name, separator, version = pin.partition("==")
+        if not separator:
+            raise ValueError("expected a pin in NAME==VERSION form")
+        normalized_name, normalized_version = release_identity(name, version)
+        packages.append({"name": normalized_name, "version": str(normalized_version)})
+    matrix = {"schema_version": 1, "packages": packages, "targets": targets}
+    validate_matrix(matrix)
+    return matrix
+
+
 def validate_matrix(obj):
     if obj["schema_version"] != 1:
         raise ValueError("unsupported matrix schema")
@@ -262,6 +275,10 @@ def main(argv=None):
     target.add_argument("--id", required=True, help="target identifier to use in the matrix")
     target.add_argument("--out", required=True, help="new JSON file to create")
     target.add_argument("--optional", action="store_true", help="make this target advisory")
+    matrix = sp.add_parser("matrix", help="create a matrix from exact pins and exported targets")
+    matrix.add_argument("--pin", action="append", required=True, metavar="NAME==VERSION")
+    matrix.add_argument("--target", action="append", required=True, metavar="TARGET.json")
+    matrix.add_argument("--out", required=True, help="new matrix file to create")
     for verb in ("check","explain"):
         sub=sp.add_parser(verb)
         sub.add_argument("--matrix",required=True);sub.add_argument("--snapshot",action="append",default=[])
@@ -276,6 +293,10 @@ def main(argv=None):
             return 0
         if a.cmd == "target":
             safe_write(a.out, output(native_target(a.id, required=not a.optional), "json"))
+            return 0
+        if a.cmd == "matrix":
+            matrix = assemble_matrix(a.pin, [read(path) for path in a.target])
+            safe_write(a.out, output(matrix, "json"))
             return 0
         if a.cmd=="diff":
             print(output(diff(read(a.before),read(a.after)),"json"),end="")

@@ -164,6 +164,29 @@ class CompatibilityTests(unittest.TestCase):
             self.assertEqual(subprocess.run(args, capture_output=True).returncode, 2)
             self.assertFalse(invalid.exists())
 
+    def test_matrix_cli_assembles_targets_and_rejects_duplicates(self):
+        cli = [sys.executable, str(ROOT / "compatdb.py"), "matrix"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            windows = root / "windows.json"
+            linux = root / "linux.json"
+            windows.write_text(json.dumps(matrix()["targets"][0]), encoding="utf-8")
+            linux.write_text(json.dumps({"id": "linux", "python": "3.13.0",
+                                        "tags": ["cp313-cp313-manylinux_2_28_x86_64"],
+                                        "required": False}), encoding="utf-8")
+            out = root / "matrix.json"
+            args = cli + ["--pin", "Demo==1", "--target", str(windows), "--target", str(linux)]
+            subprocess.run(args + ["--out", str(out)], check=True)
+            result = db.check(db.read(out), [record(wheel())])
+            self.assertEqual(result["exit_code"], 0)
+            self.assertEqual([cell["status"] for cell in result["cells"]],
+                             ["matching-wheel", "no-compatible-artifact"])
+            for duplicate in (["--target", str(windows)], ["--pin", "demo==1.0"]):
+                rejected = root / "rejected.json"
+                run = subprocess.run(args + duplicate + ["--out", str(rejected)], capture_output=True)
+                self.assertEqual(run.returncode, 2)
+                self.assertFalse(rejected.exists())
+
     def test_real_pyarrow_receipt_and_cli(self):
         matrix_file = EXAMPLES/"pyarrow-matrix.json"
         snapshot_file = EXAMPLES/"pyarrow-22.0.0.snapshot.json"

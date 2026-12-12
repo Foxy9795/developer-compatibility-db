@@ -30,7 +30,7 @@ The included real PyPI example finds matching PyArrow 22.0.0 CPython 3.13 wheels
 ## Workflow
 
 1. Record official public release metadata once: `compatdb capture pyarrow 22.0.0 --out pyarrow.json`. Capture does not download wheels and will not replace an existing receipt.
-2. Define exact pins and run `compatdb target --id windows-amd64 --out target.json` on each target interpreter. Add each output object to the matrix’s `targets` array. The command records the interpreter’s Python version and supported tags without network access. Add `--optional` for an advisory target. Tags shown in the checked-in example deliberately cover only the single native CPython ABI being compared.
+2. Define exact pins and run `compatdb target --id windows-amd64 --out target.json` on each target interpreter. The command records the interpreter’s Python version and supported tags without network access. Add `--optional` for an advisory target. Run `compatdb matrix --pin pyarrow==22.0.0 --target target.json --out matrix.json` to assemble the matrix. Repeat `--pin` and `--target` for additional releases or exported targets. Tags shown in the checked-in example deliberately cover only the single native CPython ABI being compared.
 3. Use `check --format json` for receipts and reasons or `check --format csv` for a compact summary. Store results from snapshots as CI artifacts. `compatdb diff before.json after.json` reports changed statuses by package and target.
 4. Treat exit 0 as all required cells having a matching wheel, 1 as an observed required miss or source-only result, and 2 as a tooling error or missing/invalid evidence in a required cell. All cells are printed even if policy fails.
 
