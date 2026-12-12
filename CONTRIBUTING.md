@@ -1,14 +1,40 @@
 # Contributing
 
-For **compatdb**, run `python -m pip install .` and `python -m unittest discover -s tests -v` from the repository root. For the sibling tools, start in their own directory. Use the [Wheel Relay development setup and test command](tools/wheel-relay/README.md#development) for current source. The [release walkthrough](docs/wheel-relay-first-check.md) is deliberately pinned to 0.2.0; include the tested tag or commit and `wheel-relay --version` when reporting packaging behavior. No account, token, or network is needed to run the root tests after dependencies are installed.
+Start with one tool and one small fixture. Nothing needs an API token or a
+production dataset. CI runs the suites separately; running discovery at the
+repository root does **not** run all sibling suites. Use Python 3.11+ to work
+on everything, or Python 3.10+ for compatdb / Checkout Lens. Git is needed
+for Checkout Lens. Set up a clean virtual environment from the checkout root:
 
-Start a contribution with one small fixture and an independent expected result. For a dependency check, put a valid bundle beside an intentionally incomplete one, note which trusted pins and target markers were used, and record both exit codes. If making a claim about installability, add a separate run on the actual target rather than inferring it from the receipt.
+    python -m venv .venv
 
-Useful first contributions:
+Activate it with `. .venv/bin/activate` on POSIX or
+`.venv\Scripts\Activate.ps1` on PowerShell. You can also invoke that environment's
+Python directly. Run only the rows for the tools you change:
 
-- Compare the existing `wheel-relay target` output against pip-supported tags on a real Windows or macOS interpreter. Submit a small fixture if the rankings differ; remove device details from logs.
-- Add an independently verified musllinux or macOS universal2 receipt and compare the applicable tags with pip.
-- Propose a report annotation showing why a candidate's Python requirement failed. Keep changes additive to the result contract.
-- Report a false positive or negative with a pin, complete tag list, a public metadata source, and a minimal independent comparator. Remove unrelated personal information from reproduction logs.
+| Tool | Directory | Install into the venv | Test |
+| --- | --- | --- | --- |
+| compatdb | root | `python -m pip install .` | `python -B -m unittest discover -s tests -v` |
+| Wheel Relay | `tools/wheel-relay` | `python -m pip install .` | `python -B -m unittest discover -s tests -v` |
+| Checkout Lens | `tools/checkout-lens` | `python -m pip install .` | `python -B -m unittest -v` |
+| Env Contract Check | `tools/env-contract-check` | not needed | `python -B -m unittest discover -s tests -v` |
+| API Breakcheck | `tools/api-breakcheck` | not needed | `python -B -m unittest discover -s tests -v` |
 
-Don’t submit private package metadata, wheel binaries, tokens or bulk auto-generated snapshots. A reproducible discrepancy is more useful than a large pull request.
+Install may fetch build/runtime dependencies. The fixture suites do not
+require public services after setup. Some strict Wheel Relay tests need Linux
+with working `unshare -Urn`; read skip messages and do not treat skipped tests
+as offline-install evidence. Check the installed environment with `python -m pip check`.
+
+For a first change, see the [contributor workbench](docs/contributor-workbench.md)
+for independently checkable tasks. Start with a good and a bad fixture and
+record why their expected results differ. For a host-compatibility claim,
+use that host and its independent comparator (for example pip), not merely
+the generated profile. For release behavior, include the exact tag/commit and
+`wheel-relay --version`. The older
+[0.2.0 walkthrough](docs/wheel-relay-first-check.md) is a historical check;
+the [published-release tutorial](docs/wheel-relay-quick-proof.md) is pinned to 0.3.1.
+
+Share just the smallest reproduction. Don't submit private package metadata,
+wheel binaries, environment values, tokens, customer OpenAPI documents or bulk
+generated snapshots. Before building a change, check existing issues and PRs
+or ask in this repository whether someone is already working on it.
