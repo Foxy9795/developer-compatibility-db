@@ -4,9 +4,14 @@ An offline release gate for comparing the last shipped OpenAPI contract with a r
 
 ## Quick start
 
-Requires Python 3.10+. Clone the repository; keep both Python modules together.
+Requires Python 3.10+. Clone the repository; no package installation is required.
+From the repository root, enter the tool directory before running the examples.
+Keep both Python modules together.
+The two blocking examples intentionally exit 1. Run them separately if your
+shell stops on a nonzero status.
 
 ```sh
+cd tools/api-breakcheck
 python api_breakcheck.py examples/before.json examples/additive.json
 python api_breakcheck.py examples/before.json examples/breaking.json
 python api_breakcheck.py examples/fallback-before.json examples/fallback-shadowed.json --format markdown
