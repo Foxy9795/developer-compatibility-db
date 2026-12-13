@@ -25,14 +25,14 @@ A motivating case is [uv #15519](https://github.com/astral-sh/uv/issues/15519): 
 
 ## Quick start
 
-Start with Python 3.11 or later in a fresh virtual environment. The baseline below uses the known-published 0.3.1; check [PyPI release history](https://pypi.org/project/wheel-relay/#history) before installing a newer version from the registry:
+Start with Python 3.11 or later in a fresh virtual environment. This walkthrough pins the [published 0.3.2 release](https://pypi.org/project/wheel-relay/0.3.2/):
 
 ```sh
-python -m pip install "wheel-relay==0.3.1"
+python -m pip install "wheel-relay==0.3.2"
 wheel-relay --version
 ```
 
-Compare the distribution digest with [the PyPI release files](https://pypi.org/project/wheel-relay/0.3.1/#files) when preparing an offline transfer. The source-checkout demo below builds two small fixture wheels locally; it does not download them from PyPI.
+Compare the distribution digest with [the PyPI release files](https://pypi.org/project/wheel-relay/0.3.2/#files) when preparing an offline transfer. The source-checkout demo below builds two small fixture wheels locally; it does not download them from PyPI.
 
 Python 3.11+ with pip, venv, and packaging. For a source checkout, Python's bundled pip copy of packaging is a fallback if the public package is not installed. From the Developer Compatibility DB checkout root, change into `tools/wheel-relay` as shown below. A strict proof also requires Linux with working `unshare -Urn` (new user/network namespaces). Use a **new** `demo-run` directory.
 
@@ -92,9 +92,7 @@ on the target for a real offline install.
 
 ### Use transfer verification in CI (requires 0.3.2 or later)
 
-The 0.3.1 wheel does not support `verify --json`. Until the version that
-your job needs appears in the registry, install only a separately verified
-local candidate wheel.
+The published 0.3.2 wheel supports `verify --json`; the 0.3.1 wheel does not.
 
 `verify --json` writes one versioned JSON object on success and no stdout
 on verification failure (stderr explains the failure; exit nonzero).

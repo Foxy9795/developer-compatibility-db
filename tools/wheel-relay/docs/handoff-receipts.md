@@ -8,7 +8,7 @@ resolve dependencies, or certify that a package is safe.
 ## Run a two-wheel rehearsal
 
 From the Wheel Relay source directory, using a fresh virtual environment
-with published Wheel Relay 0.3.1 or an approved local 0.3.2 candidate
+with [published Wheel Relay 0.3.2](https://pypi.org/project/wheel-relay/0.3.2/)
 installed, create a new scratch directory:
 
     mkdir relay-handoff
@@ -57,8 +57,7 @@ Relay manifest, external target record or marker receipt.
 Version 0.3.1 writes a runtime proof receipt but does not accept
 verify --json. Version 0.3.2 adds that flag without changing which
 bundle checks pass. Check wheel-relay --version and verify --help before
-using it; don't install an unpublished version from quoted examples.
-On the candidate only, append --json to the positive verify command and
+using it. With the published 0.3.2 release, append --json to the positive verify command and
 redirect stdout to a new file outside the bundle. Successful schema 1 output
 includes status=pass, scope=bundle-verification, wheel count, manifest and
 target SHA-256, two trust-match flags, and runtime_proven=false. If either
@@ -72,7 +71,7 @@ proof as separate checks.
 
 ## Gate on current process success
 
-The example below is for an installed candidate that supports `verify --json`.
+The example below is for the published 0.3.2 release, which supports `verify --json`.
 From the Wheel Relay source directory, set `MANIFEST_SHA` and `TARGET_SHA`
 from independently approved handoff records; do not take expected digests
 from the received bundle or current stdout. These are SHA-256 digests of

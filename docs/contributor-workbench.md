@@ -4,7 +4,7 @@
 
 - **Small test-only change:** [Checkout Lens symlink/directory fixture (#9)](https://github.com/Foxy9795/developer-compatibility-db/issues/9). Use synthetic Git objects; no checkout or Windows/macOS machine needed. Start at `test_file_directory_collision` in [the test suite](../tools/checkout-lens/test_checkout_lens.py) and follow the Checkout Lens row in [Contributing](../CONTRIBUTING.md).
 - **Small CLI fix:** [compatdb strict matrix JSON (#8)](https://github.com/Foxy9795/developer-compatibility-db/issues/8). Use the compatdb row in Contributing.
-- **Native Windows evidence:** [Wheel Relay dependency markers (#6)](https://github.com/Foxy9795/developer-compatibility-db/issues/6). Requires Windows x64 and CPython 3.12; a generated profile alone is not a native witness.
+- **Native Windows evidence:** [Wheel Relay dependency markers (#6)](https://github.com/Foxy9795/developer-compatibility-db/issues/6). Requires Windows x64 and CPython 3.12; a generated profile alone is not a native witness. For a separate Linux baseline, use the [published 0.3.2 tutorial](wheel-relay-quick-proof.md); it does not satisfy this Windows task.
 
 Check the issue for current status and any work in progress before starting.
 
