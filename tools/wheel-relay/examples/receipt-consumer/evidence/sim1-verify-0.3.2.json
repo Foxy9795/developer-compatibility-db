@@ -1,0 +1,4 @@
+{
+  "exit": 0,
+  "stdout": "{\n  \"manifest_sha256\": \"8787f671a73383497549bedcc79348dfd8052889e1852d23df9492c5ccf1df79\",\n  \"matched_trusted_lock\": true,\n  \"matched_trusted_target\": true,\n  \"runtime_proven\": false,\n  \"schema\": 1,\n  \"scope\": \"bundle-verification\",\n  \"status\": \"pass\",\n  \"target_sha256\": \"25cdfa5aeadebd48810406d9ccb16250a04deff4e4ab8205ccf4f1ee54339005\",\n  \"wheels\": 1\n}\n"
+}

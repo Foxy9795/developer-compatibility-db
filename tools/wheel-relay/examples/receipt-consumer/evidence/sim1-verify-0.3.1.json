@@ -1,0 +1,4 @@
+{
+  "exit": 0,
+  "stdout": "PASS: 1 wheels; matched independent lock. Runtime install not yet proven.\n"
+}
