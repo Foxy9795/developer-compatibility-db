@@ -1,0 +1,64 @@
+name: OpenSSF portfolio observation (manual)
+'on':
+  workflow_dispatch:
+    inputs:
+      target:
+        description: One approved public repository
+        required: true
+        type: choice
+        options:
+          - Foxy9795/developer-compatibility-db
+          - Foxy9795/reflow-actions
+          - Foxy9795/restore-pair
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  measure:
+    if: github.repository == 'Foxy9795/developer-compatibility-db' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Measure one exact public target
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$TARGET" in
+            Foxy9795/developer-compatibility-db|Foxy9795/reflow-actions|Foxy9795/restore-pair) ;;
+            *) echo "Refusing target outside the public allowlist." >&2; exit 2 ;;
+          esac
+          [[ -n "$GITHUB_AUTH_TOKEN" ]]
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          for repo in Foxy9795/developer-compatibility-db "$TARGET"; do
+            curl -q --proto "=https" -fsS --max-time 25 \
+              "https://api.github.com/repos/$repo" > "$work/metadata.json"
+            jq -e --arg target "$repo" '.private == false and .archived == false and .full_name == $target and .html_url == ("https://github.com/" + $target)' "$work/metadata.json" >/dev/null
+          done
+          url="https://github.com/$TARGET"
+          archive="$work/tool.tar.gz"
+          curl -q --proto "=https" --proto-redir "=https" -fsSL --max-time 75 \
+            https://github.com/ossf/criticality_score/releases/download/v2.0.4/criticality_score_2.0.4_linux_amd64.tar.gz \
+            -o "$archive"
+          printf '%s  %s\n' 37adf74be2fdb39cf9da7a419dd53e649dfa7e6b41142bc632a688c18716fdb6 "$archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$work" criticality_score
+          measured=$(date -u +%FT%TZ)
+          timeout 150 "$work/criticality_score" -depsdev-disable -format json "$url" > "$work/result.json"
+          jq -es --arg url "$url" 'length == 1 and .[0].repo.url == $url and
+          (.[0].default_score | if type == "number" then . elif type == "string" and test("^(0(\\.[0-9]+)?|1(\\.0+)?)$") then tonumber else null end | type == "number" and isfinite and . >= 0 and . <= 1) and
+          (.[0].legacy | (keys_unsorted | sort) == ["closed_issues_count","commit_frequency","contributor_count","created_since","github_mention_count","issue_comment_frequency","org_count","recent_release_count","updated_issues_count","updated_since"] and all(.[]; type == "number" and isfinite and . >= 0)) and
+          (.[0].legacy.github_mention_count | . == floor)' "$work/result.json" > /dev/null
+          curl -q --proto "=https" -fsS --max-time 30 --get \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GITHUB_AUTH_TOKEN" \
+            --data-urlencode "q=\"$TARGET\"" --data-urlencode "per_page=1" \
+            https://api.github.com/search/commits > "$work/search.json"
+          expected=$(jq -r .legacy.github_mention_count "$work/result.json")
+          jq -e --argjson expected "$expected" '.incomplete_results == false and (.total_count | type == "number" and isfinite and . >= 0 and . == floor) and .total_count == $expected' "$work/search.json" > /dev/null
+          printf 'Measured UTC: %s\nTool: OpenSSF Criticality Score v2.0.4 (deps.dev disabled)\n' "$measured"
+          cat "$work/result.json"
+          echo "Weighted commit mention search: same-token cross-check complete"
