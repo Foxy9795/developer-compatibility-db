@@ -37,6 +37,32 @@ class CheckoutLens(unittest.TestCase):
         _,o=self.case(["Guide","guide/topic.txt"])
         self.assertEqual({f["rule"] for f in o["new"]}, {"file-directory-collision"})
 
+    def test_symlink_directory_collision(self):
+        self.repo.mkdir()
+        git(self.repo,"init","--bare","-q")
+        link=git(self.repo,"hash-object","-w","--stdin",data=b"synthetic-target").strip()
+        blob=git(self.repo,"hash-object","-w","--stdin",data=b"fixture bytes\n").strip()
+        child=git(self.repo,"mktree","-z",data=b"100644 blob "+blob+b"\tx\0").strip()
+        tree=git(self.repo,"mktree","-z",data=b"120000 blob "+link+b"\tLib\0"
+                 +b"040000 tree "+child+b"\tlib\0").strip()
+        commit=git(self.repo,"-c","user.name=Fixture","-c","user.email=fixture@example.invalid",
+                   "commit-tree",tree.decode(),data=b"fixture\n").strip().decode()
+        git(self.repo,"update-ref","refs/heads/tip",commit)
+        listing=git(self.repo,"ls-tree","-z","tip")
+        self.assertIn(b"120000 blob "+link+b"\tLib\0",listing)
+        self.assertIn(b"040000 tree "+child+b"\tlib\0",listing)
+        before=git(self.repo,"show-ref")
+        p=self.run_lens("--ref","tip")
+        self.assertEqual(p.returncode,1,p.stderr)
+        findings=json.loads(p.stdout)["new"]
+        self.assertCountEqual(
+            [(f["profile"],f["rule"],f["paths"]) for f in findings],
+            [("windows","file-directory-collision",["Lib","lib"]),
+             ("mac-default","file-directory-collision",["Lib","lib"])])
+        self.assertEqual(git(self.repo,"show-ref"),before)
+        self.assertEqual(git(self.repo,"ls-tree","-z","tip"),listing)
+        self.assertFalse((self.repo/"index").exists())
+
     def test_distinct_files_in_two_aliased_directories(self):
         _,o=self.case(["DOCS/a","Docs/b"])
         self.assertEqual([f["paths"] for f in o["new"]], [["DOCS","Docs"]]*2)
