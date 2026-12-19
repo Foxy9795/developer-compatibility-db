@@ -209,13 +209,26 @@ def diff(before,after):
     return {"schema_version":1,"changes":changes}
 
 
+def _unique_object(pairs):
+    result = {}
+    for name, value in pairs:
+        if name in result:
+            raise ValueError(f"duplicate JSON key {name!r}")
+        result[name] = value
+    return result
+
+
+def _reject_constant(token):
+    raise ValueError(f"invalid JSON constant {token}")
+
+
 def read(path):
     p=Path(path)
     with p.open("rb") as stream:
         b=stream.read(LIMIT+1)
     if len(b)>LIMIT:
         raise ValueError("input exceeds size limit")
-    return json.loads(b)
+    return json.loads(b, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
 
 
 def output(result, fmt):

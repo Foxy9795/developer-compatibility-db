@@ -87,6 +87,31 @@ class CompatibilityTests(unittest.TestCase):
         cell = self.check_one(record(*files), cfg=cfg, state="matching-wheel", code=0)
         self.assertEqual(len(cell["matching_wheels"]), 2)
 
+    def assert_invalid_matrix(self, text, message):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "matrix.json"
+            snapshot = Path(folder) / "snapshot.json"
+            path.write_text(text, encoding="utf-8")
+            snapshot.write_text(json.dumps(record(wheel())), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "compatdb.py"), "check",
+                 "--matrix", str(path), "--snapshot", str(snapshot)],
+                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertEqual(result.stdout, "")
+        self.assertIn(message, result.stderr)
+
+    def test_cli_rejects_duplicate_target_key(self):
+        text = json.dumps(matrix()).replace('"tags":', '"tags": [], "tags":', 1)
+        self.assert_invalid_matrix(text, "duplicate JSON key 'tags'")
+
+    def test_cli_rejects_nonstandard_json_constants(self):
+        for token in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(token=token):
+                cfg = matrix()
+                cfg["targets"][0]["score"] = float(token)
+                self.assert_invalid_matrix(json.dumps(cfg), f"invalid JSON constant {token}")
+
     def test_wrong_pin(self):
         self.check_one(record(wheel("demo-2-cp313-cp313-win_amd64.whl")), state="unobserved", code=2)
 
